@@ -1,9 +1,11 @@
-# Aero Island — Android prototype
+# Aero Island — Android flight simulator prototype
 
-Lightweight offline 3D flight simulator for Android (Godot 4.7.2 / GDScript), targeting Redmi Note 10 Pro, Android arm64, landscape orientation.
+Godot 4.7.2 / GDScript project for an offline, landscape Android 3D flight simulator. Target: Android 8+ / arm64, including Redmi Note 10 Pro.
 
-The complete source project is archived in `AeroIsland_project.tar.xz`. GitHub Actions extracts it, imports the project, exports a debug APK, and uploads it as the `AeroIsland-Android-APK` workflow artifact.
+## Build
+The GitHub Actions workflow at `.github/workflows/android-apk.yml` validates the project and exports a debug APK. Open the Actions tab and download the `AeroIsland-Android-APK` artifact after a successful run.
 
-Open the Actions tab to inspect build logs and download the APK artifact after a successful run.
+## Current prototype
+Includes a low-poly island, two runways, three aircraft presets, arcade flight forces, touch input, three camera positions, basic HUD, landing/crash handling, ring and route markers, and local settings/records.
 
-This is prototype v0.1: it still requires device-side testing for installation, flight handling, performance, and stability. It is not yet verified as a finished implementation of every requirement.
+This is an early prototype. It has not yet been validated on the target phone; gameplay completeness, input feel, installability, performance, and long-session stability still require device testing. Some requirements in the original design brief are not implemented yet.

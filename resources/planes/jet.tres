@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PlaneSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plane_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Лёгкий реактивный"
+mass_kg = 1450.0
+max_thrust_n = 10500.0
+wing_area_m2 = 18.0
+stall_speed_ms = 48.0
+max_speed_ms = 245.0
+maneuverability = 0.82
+critical_aoa_deg = 14.0
+drag_coefficient = 0.042
+jet_airbrake = true

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PlaneSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plane_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Учебный винтовой"
+mass_kg = 850.0
+max_thrust_n = 3300.0
+wing_area_m2 = 17.0
+stall_speed_ms = 34.0
+max_speed_ms = 95.0
+maneuverability = 1.0
+critical_aoa_deg = 16.0
+drag_coefficient = 0.035
+jet_airbrake = false

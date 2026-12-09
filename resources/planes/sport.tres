@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="PlaneSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plane_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Спортивный пилотажный"
+mass_kg = 690.0
+max_thrust_n = 4200.0
+wing_area_m2 = 13.5
+stall_speed_ms = 30.0
+max_speed_ms = 125.0
+maneuverability = 1.45
+critical_aoa_deg = 19.0
+drag_coefficient = 0.031
+jet_airbrake = false
