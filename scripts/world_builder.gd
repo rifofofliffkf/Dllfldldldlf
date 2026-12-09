@@ -142,7 +142,7 @@ func _make_runway(center: Vector3, size: Vector2, label_text: String) -> void:
     add_child(label)
 
 func _build_trees() -> void:
-    var tree_mesh := ConeMesh.new()
+    var tree_mesh := CylinderMesh.new()
     tree_mesh.bottom_radius = 3.8
     tree_mesh.top_radius = 0.0
     tree_mesh.height = 11.0
