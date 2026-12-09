@@ -185,7 +185,7 @@ func _build_interface() -> void:
     title.add_theme_font_size_override("font_size", 34)
     menu_box.add_child(title)
     var subtitle := Label.new()
-    subtitle.text = "Офлайн 3D авиасимулятор · версия 0.1"
+    subtitle.text = "Офлайн 3D авиасимулятор · версия 0.3"
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     menu_box.add_child(subtitle)
 

@@ -14,6 +14,10 @@ var stalled: bool = false
 var last_aoa_deg: float = 0.0
 
 const AIR_DENSITY := 1.225
+const GRAVITY := 9.81
+const INDUCED_DRAG_FACTOR := 0.045
+const HARD_OVERSPEED_FACTOR := 1.12
+const OVERSPEED_BRAKE_G := 12.0
 
 func setup(plane_spec: PlaneSpec) -> void:
     spec = plane_spec
@@ -39,33 +43,63 @@ func setup(plane_spec: PlaneSpec) -> void:
 func _physics_process(_delta: float) -> void:
     if spec == null:
         return
+
     var velocity := linear_velocity
     var speed := velocity.length()
-    stalled = false
     var forward := -global_basis.z.normalized()
-    var up := global_basis.y.normalized()
+    var aircraft_up := global_basis.y.normalized()
+
+    stalled = false
+    if speed > 0.1:
+        var velocity_direction := velocity / speed
+        var angle_denominator := maxf(0.15, forward.dot(velocity_direction))
+        var aoa := atan2(
+            forward.dot(Vector3.UP) - velocity_direction.dot(Vector3.UP),
+            angle_denominator
+        )
+        last_aoa_deg = rad_to_deg(aoa)
+
+        var critical_aoa := deg_to_rad(spec.critical_aoa_deg)
+        var cl := clampf(0.28 + aoa * 3.4 + float(flaps) * 0.30, -0.65, 1.45)
+        stalled = speed > 8.0 and (
+            absf(aoa) > critical_aoa or speed < spec.stall_speed_ms * 0.78
+        )
+
+        if absf(aoa) > critical_aoa:
+            var stall_severity := absf(aoa) - critical_aoa
+            cl *= clampf(1.0 - stall_severity * 2.0, 0.20, 1.0)
+
+        if speed < spec.stall_speed_ms:
+            cl *= clampf(speed / spec.stall_speed_ms, 0.0, 1.0)
+
+        var dynamic_pressure := 0.5 * AIR_DENSITY * speed * speed
+        var lift_force := dynamic_pressure * spec.wing_area_m2 * cl
+        var positive_limit := mass * GRAVITY * spec.max_positive_g
+        var negative_limit := mass * GRAVITY * spec.max_negative_g
+        lift_force = clampf(lift_force, -negative_limit, positive_limit)
+
+        # Lift must be perpendicular to airflow. Applying it along the aircraft's
+        # raw up vector lets a steeply pitched aircraft gain energy from lift.
+        var lift_direction := aircraft_up - velocity_direction * aircraft_up.dot(velocity_direction)
+        if lift_direction.length_squared() > 0.0001:
+            lift_direction = lift_direction.normalized()
+            apply_central_force(lift_direction * lift_force)
+
+        var drag_coefficient := spec.drag_coefficient + INDUCED_DRAG_FACTOR * cl * cl
+        if airbrake and spec.jet_airbrake:
+            drag_coefficient *= 2.8
+        var drag_force := dynamic_pressure * spec.wing_area_m2 * drag_coefficient
+        apply_central_force(-velocity_direction * drag_force)
+
+        # Strong, smooth overspeed drag prevents a dive from accelerating without limit.
+        var overspeed_ratio := maxf(0.0, speed / maxf(spec.max_speed_ms, 1.0) - 1.0)
+        if overspeed_ratio > 0.0:
+            var overspeed_force := mass * GRAVITY * OVERSPEED_BRAKE_G * overspeed_ratio
+            apply_central_force(-velocity_direction * overspeed_force)
 
     apply_central_force(forward * spec.max_thrust_n * throttle)
-    if speed > 0.1:
-        var drag_factor := spec.drag_coefficient
-        if airbrake and spec.jet_airbrake:
-            drag_factor *= 2.8
-        apply_central_force(-velocity.normalized() * 0.5 * AIR_DENSITY * speed * speed * drag_factor * spec.wing_area_m2)
 
-        var vel_dir := velocity.normalized()
-        var aoa := atan2(forward.dot(Vector3.UP) - vel_dir.dot(Vector3.UP), maxf(0.15, forward.dot(vel_dir)))
-        last_aoa_deg = rad_to_deg(aoa)
-        var critical := deg_to_rad(spec.critical_aoa_deg)
-        var cl := clampf(0.68 + aoa * 3.7 + float(flaps) * 0.22, -0.25, 1.55)
-        stalled = speed > 8.0 and (absf(aoa) > critical or speed < spec.stall_speed_ms * 0.78)
-        if absf(aoa) > critical:
-            cl *= clampf(1.0 - (absf(aoa) - critical) * 2.5, 0.18, 1.0)
-        if speed < spec.stall_speed_ms:
-            cl *= clampf(speed / spec.stall_speed_ms, 0.25, 1.0)
-        var lift := 0.5 * AIR_DENSITY * speed * speed * spec.wing_area_m2 * cl
-        apply_central_force(up * lift)
-
-    var authority := clampf(speed / maxf(spec.stall_speed_ms, 1.0), 0.25, 1.4)
+    var authority := clampf(speed / maxf(spec.stall_speed_ms, 1.0), 0.25, 1.2)
     var torque_scale := 1800.0 * spec.maneuverability * authority
     apply_torque(global_basis.x * pitch_input * torque_scale)
     apply_torque(global_basis.z * -roll_input * torque_scale * 1.15)
@@ -73,6 +107,11 @@ func _physics_process(_delta: float) -> void:
 
     if gear_deployed and wheel_brake and global_position.y < 42.0 and speed > 0.1:
         apply_central_force(-velocity.normalized() * minf(mass * 5.0, speed * mass * 1.8))
+
+    # A final safety ceiling protects against numerical spikes and extreme dives.
+    var hard_speed_limit := spec.max_speed_ms * HARD_OVERSPEED_FACTOR
+    if linear_velocity.length() > hard_speed_limit:
+        linear_velocity = linear_velocity.normalized() * hard_speed_limit
 
 func _build_visual() -> void:
     var body_mat := StandardMaterial3D.new()

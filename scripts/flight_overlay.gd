@@ -17,4 +17,4 @@ func _draw() -> void:
     draw_arc(center, radius * 0.54, 0.0, TAU, 36, Color(0.9, 0.95, 1.0, 0.22), 2.0, true)
     draw_line(center + Vector2(-radius, 0), center + Vector2(radius, 0), Color(0.9, 0.95, 1.0, 0.15), 2.0)
     draw_line(center + Vector2(0, -radius), center + Vector2(0, radius), Color(0.9, 0.95, 1.0, 0.15), 2.0)
-    draw_circle(center + Vector2(axes.x, -axes.y) * radius * 0.72, radius * 0.23, Color(0.95, 0.48, 0.18, 0.78))
+    draw_circle(center + axes * radius * 0.72, radius * 0.23, Color(0.95, 0.48, 0.18, 0.78))
