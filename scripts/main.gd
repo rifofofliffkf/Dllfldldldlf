@@ -9,7 +9,7 @@ const PLANE_FILES := [
     "res://resources/planes/jet.tres"
 ]
 const SAVE_PATH := "user://aero_island.cfg"
-const MAIN_START := Vector3(0, 38.5, 560)
+const MAIN_START := Vector3(0, 36.4, 560)
 const MAIN_RUNWAY_Y := 35.0
 
 var world: WorldBuilder
@@ -354,6 +354,8 @@ func _start_flight() -> void:
     add_child(aircraft)
     aircraft.global_position = MAIN_START
     aircraft.rotation = Vector3.ZERO
+    aircraft.linear_velocity = Vector3.ZERO
+    aircraft.angular_velocity = Vector3.ZERO
     aircraft.throttle = 0.58
     camera_mode = 0
     is_flying = true
@@ -453,7 +455,9 @@ func _check_landing_or_crash() -> void:
     var on_main := absf(p.x) < 58.0 and absf(p.z) < 890.0 and p.y < MAIN_RUNWAY_Y + 4.0
     var on_small := absf(p.x - 2200.0) < 48.0 and absf(p.z + 650.0) < 360.0 and p.y < 56.0
     if on_main or on_small:
-        if speed < 55.0 and absf(aircraft.linear_velocity.y) < 5.5 and aircraft.gear_deployed:
+        if speed < 2.0 and absf(aircraft.linear_velocity.y) < 1.0 and aircraft.gear_deployed:
+            status_label.text = "На ВПП · готов к разбегу"
+        elif speed < 55.0 and absf(aircraft.linear_velocity.y) < 5.5 and aircraft.gear_deployed:
             status_label.text = "Мягкая посадка · %d км/ч" % int(speed * 3.6)
             if selected_mode == 1:
                 _save_record("Оценка посадки", speed)

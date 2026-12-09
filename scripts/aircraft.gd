@@ -21,6 +21,11 @@ func setup(plane_spec: PlaneSpec) -> void:
     linear_damp = 0.025
     angular_damp = 0.8
     can_sleep = false
+    var ground_material := PhysicsMaterial.new()
+    ground_material.friction = 0.02
+    ground_material.bounce = 0.0
+    ground_material.rough = true
+    physics_material_override = ground_material
     continuous_cd = true
     contact_monitor = true
     max_contacts_reported = 4
@@ -36,6 +41,7 @@ func _physics_process(_delta: float) -> void:
         return
     var velocity := linear_velocity
     var speed := velocity.length()
+    stalled = false
     var forward := -global_basis.z.normalized()
     var up := global_basis.y.normalized()
 
@@ -51,7 +57,7 @@ func _physics_process(_delta: float) -> void:
         last_aoa_deg = rad_to_deg(aoa)
         var critical := deg_to_rad(spec.critical_aoa_deg)
         var cl := clampf(0.68 + aoa * 3.7 + float(flaps) * 0.22, -0.25, 1.55)
-        stalled = absf(aoa) > critical or speed < spec.stall_speed_ms * 0.78
+        stalled = speed > 8.0 and (absf(aoa) > critical or speed < spec.stall_speed_ms * 0.78)
         if absf(aoa) > critical:
             cl *= clampf(1.0 - (absf(aoa) - critical) * 2.5, 0.18, 1.0)
         if speed < spec.stall_speed_ms:

@@ -1,7 +1,7 @@
 extends Node3D
 class_name WorldBuilder
 
-const GRID := 61
+const GRID := 141
 const HALF_SIZE := 4200.0
 const MAIN_RUNWAY_Y := 35.0
 const SMALL_RUNWAY_Y := 47.0
@@ -28,24 +28,38 @@ func _build_ocean() -> void:
     add_child(ocean)
 
 func _height(x: float, z: float) -> float:
-    if absf(x) < 95.0 and absf(z) < 930.0:
-        return MAIN_RUNWAY_Y - 1.0
-    if absf(x - 2200.0) < 78.0 and absf(z + 650.0) < 390.0:
-        return SMALL_RUNWAY_Y - 1.0
     var radius := Vector2(x, z).length()
-    var hills := 24.0 + 155.0 * exp(-pow(radius / 2350.0, 2.0))
-    hills += 110.0 * exp(-pow(Vector2(x + 1500.0, z + 1100.0).length() / 900.0, 2.0))
-    hills += 75.0 * exp(-pow(Vector2(x - 1500.0, z - 1300.0).length() / 780.0, 2.0))
-    return maxf(2.0, hills)
+    var land_height := 18.0 + 38.0 * exp(-pow(radius / 2850.0, 2.0))
+    land_height += 68.0 * exp(-pow(Vector2(x + 1600.0, z + 1300.0).length() / 980.0, 2.0))
+    land_height += 54.0 * exp(-pow(Vector2(x - 1450.0, z - 1450.0).length() / 900.0, 2.0))
+    land_height += 42.0 * exp(-pow(Vector2(x + 450.0, z - 2550.0).length() / 820.0, 2.0))
+
+    # Fade the island smoothly into the sea instead of ending in a square edge.
+    var coastline := 1.0 - smoothstep(3300.0, 4200.0, radius)
+    var height := lerpf(-5.0, land_height, coastline)
+
+    # Blend broad, level aprons around both runways into the surrounding terrain.
+    var main_flat_x := 1.0 - smoothstep(55.0, 250.0, absf(x))
+    var main_flat_z := 1.0 - smoothstep(900.0, 1220.0, absf(z))
+    height = lerpf(height, MAIN_RUNWAY_Y - 1.0, main_flat_x * main_flat_z)
+
+    var small_flat_x := 1.0 - smoothstep(42.0, 175.0, absf(x - 2200.0))
+    var small_flat_z := 1.0 - smoothstep(380.0, 520.0, absf(z + 650.0))
+    height = lerpf(height, SMALL_RUNWAY_Y - 1.0, small_flat_x * small_flat_z)
+    return height
 
 func _terrain_color(height: float) -> Color:
-    if height < 36.0:
-        return Color(0.28, 0.43, 0.23)
-    if height < 90.0:
-        return Color(0.23, 0.39, 0.20)
-    if height < 145.0:
-        return Color(0.35, 0.43, 0.25)
-    return Color(0.48, 0.49, 0.39)
+    if height < 0.0:
+        return Color(0.055, 0.30, 0.48)
+    if height < 16.0:
+        return Color(0.66, 0.59, 0.39)
+    if height < 42.0:
+        return Color(0.30, 0.48, 0.25)
+    if height < 85.0:
+        return Color(0.22, 0.39, 0.20)
+    if height < 125.0:
+        return Color(0.39, 0.45, 0.29)
+    return Color(0.52, 0.52, 0.43)
 
 func _build_island() -> void:
     var st := SurfaceTool.new()
@@ -71,12 +85,18 @@ func _build_island() -> void:
     terrain.mesh = terrain_mesh
     var terrain_mat := StandardMaterial3D.new()
     terrain_mat.vertex_color_use_as_albedo = true
+    terrain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    terrain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     terrain_mat.roughness = 1.0
     terrain.material_override = terrain_mat
     add_child(terrain)
 
     var body := StaticBody3D.new()
     body.name = "IslandCollision"
+    var ground_material := PhysicsMaterial.new()
+    ground_material.friction = 0.02
+    ground_material.rough = true
+    body.physics_material_override = ground_material
     var collision := CollisionShape3D.new()
     collision.shape = terrain_mesh.create_trimesh_shape()
     body.add_child(collision)
@@ -93,6 +113,10 @@ func _build_runways() -> void:
 func _make_runway(center: Vector3, size: Vector2, label_text: String) -> void:
     var runway_body := StaticBody3D.new()
     runway_body.name = "RunwayCollision"
+    var runway_material := PhysicsMaterial.new()
+    runway_material.friction = 0.02
+    runway_material.rough = true
+    runway_body.physics_material_override = runway_material
     runway_body.position = center
     var shape := CollisionShape3D.new()
     var box := BoxShape3D.new()
