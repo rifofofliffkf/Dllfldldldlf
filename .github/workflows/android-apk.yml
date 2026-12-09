@@ -46,6 +46,17 @@ jobs:
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/AeroIsland.apk
           test -s build/AeroIsland.apk
+      - name: Archive current source
+        run: |
+          tar -cJf build/AeroIsland_project.tar.xz --exclude=.git --exclude=build .
+          test -s build/AeroIsland_project.tar.xz
+      - name: Upload source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: AeroIsland-Source-Code
+          path: build/AeroIsland_project.tar.xz
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
