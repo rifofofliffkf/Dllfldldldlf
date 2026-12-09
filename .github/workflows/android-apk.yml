@@ -13,16 +13,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Install archive extractor
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xz-utils
+          xz --version
       - name: Extract Godot project
         run: |
           mkdir -p project
           tar -xJf AeroIsland_project.tar.xz -C project
+          test -f project/project.godot
+          test -f project/export_presets.cfg
       - name: Import and validate project
         run: godot --headless --editor --path project --quit
       - name: Export debug APK
         run: |
           mkdir -p build
           godot --headless --path project --export-debug "Android" build/AeroIsland.apk
+          test -s build/AeroIsland.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
