@@ -1,12 +1,14 @@
 extends SceneTree
 
 func _initialize() -> void:
-    var script := GDScript.new()
-    script.source_code = FileAccess.get_file_as_string("res://scripts/aircraft.gd")
-    var parse_result: Error = script.reload()
-    if parse_result != OK:
-        printerr("AIRCRAFT SCRIPT PARSE FAILED: %s" % error_string(parse_result))
+    var aircraft_script: Script = load("res://scripts/aircraft.gd") as Script
+    if aircraft_script == null:
+        printerr("AIRCRAFT SCRIPT LOAD FAILED")
         quit(1)
         return
-    print("AIRCRAFT SCRIPT PARSE: passed")
+    if aircraft_script.get_instance_base_type() != "RigidBody3D":
+        printerr("AIRCRAFT SCRIPT BASE TYPE MISMATCH")
+        quit(1)
+        return
+    print("AIRCRAFT SCRIPT LOAD: passed")
     quit(0)
