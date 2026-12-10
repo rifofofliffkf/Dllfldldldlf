@@ -351,7 +351,8 @@ func _build_visual() -> void:
     body_mat.metallic = 0.10
     body_mat.roughness = 0.64
     var wing_mat := StandardMaterial3D.new()
-    wing_mat.albedo_color = base_color
+    wing_mat.albedo_texture = _make_livery_texture(base_color, accent_color, stripe_color, pattern_id, true)
+    wing_mat.albedo_color = Color.WHITE
     wing_mat.roughness = 0.68
     var accent_mat := StandardMaterial3D.new()
     accent_mat.albedo_color = accent_color
@@ -526,51 +527,117 @@ func _get_livery() -> Dictionary:
         return {"base": Color(0.92, 0.95, 0.93), "accent": Color(0.02, 0.43, 0.43), "stripe": Color(0.06, 0.14, 0.23), "pattern": 7}
     return {"base": Color(0.85, 0.88, 0.92), "accent": Color(0.9, 0.3, 0.12), "stripe": Color(0.08, 0.12, 0.2), "pattern": 0}
 
-func _make_livery_texture(base: Color, accent: Color, stripe: Color, pattern: int) -> Texture2D:
+func _make_livery_texture(base: Color, accent: Color, stripe: Color, pattern: int, wing_surface: bool = false) -> Texture2D:
+    # Each aircraft gets its own image generated from its palette and pattern.
+    # Fuselage and wing maps are generated separately so the whole airframe
+    # carries a coherent, aircraft-specific livery instead of plain wings.
     var image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
     for y in range(128):
         for x in range(128):
+            var u: float = float(x) / 127.0
+            var v: float = float(y) / 127.0
             var pixel_color: Color = base
-            if pattern == 0:
-                if y >= 18 and y <= 28:
-                    pixel_color = accent
-                elif y >= 78 and y <= 84:
-                    pixel_color = stripe
-            elif pattern == 1:
-                if x >= 16 and x <= 29:
-                    pixel_color = accent
-                elif y >= 88 and y <= 96:
-                    pixel_color = stripe
-            elif pattern == 2:
-                if posmod(x + y * 2, 58) < 8:
-                    pixel_color = stripe
-                elif y >= 98:
-                    pixel_color = accent
-            elif pattern == 3:
-                if y >= 26 and y <= 40:
-                    pixel_color = stripe
-                elif x >= 92 and y >= 64:
-                    pixel_color = accent
-            elif pattern == 4:
-                if x <= 18 or x >= 110:
-                    pixel_color = stripe
-                elif y >= 58 and y <= 74:
-                    pixel_color = accent
-            elif pattern == 5:
-                if y >= 18 and y <= 25:
-                    pixel_color = stripe
-                elif x >= 54 and x <= 67:
-                    pixel_color = accent
-            elif pattern == 6:
-                if y >= 22 and y <= 30:
-                    pixel_color = stripe
-                elif x >= 102:
-                    pixel_color = accent
+
+            if wing_surface:
+                match pattern:
+                    0: # Trainer: orange leading edge and navy diagonal bands.
+                        if v < 0.12 or v > 0.92:
+                            pixel_color = accent
+                        elif absf(v - (0.35 + 0.30 * u)) < 0.035:
+                            pixel_color = stripe
+                        elif absf(v - (0.43 + 0.30 * u)) < 0.018:
+                            pixel_color = accent
+                    1: # Aerobatic: crossed red chevrons.
+                        if absf(v - (0.16 + 0.66 * u)) < 0.055:
+                            pixel_color = accent
+                        elif absf(v - (0.27 + 0.66 * u)) < 0.025:
+                            pixel_color = stripe
+                        elif absf(v - (0.84 - 0.66 * u)) < 0.035:
+                            pixel_color = stripe
+                    2: # Jet: twin cyan swept stripes and orange tips.
+                        if u < 0.09 or u > 0.91:
+                            pixel_color = accent
+                        elif absf(v - (0.22 + 0.42 * u)) < 0.045:
+                            pixel_color = stripe
+                        elif absf(v - (0.34 + 0.42 * u)) < 0.025:
+                            pixel_color = accent
+                    3: # Turboprop: navy leading edge with amber panels.
+                        if v < 0.13:
+                            pixel_color = stripe
+                        elif (u < 0.16 or u > 0.84) and v < 0.72:
+                            pixel_color = accent
+                        elif absf(v - 0.78) < 0.025:
+                            pixel_color = stripe
+                    4: # Bush aircraft: high-visibility diagonal hazard bands.
+                        if u < 0.10 or u > 0.90:
+                            pixel_color = stripe
+                        elif posmod(x + y * 2, 30) < 9:
+                            pixel_color = accent
+                    5: # Glider: clean blue center stripe and cyan edge line.
+                        if absf(v - 0.50) < 0.075:
+                            pixel_color = accent
+                        elif absf(v - 0.62) < 0.025:
+                            pixel_color = stripe
+                        elif u < 0.07 or u > 0.93:
+                            pixel_color = stripe
+                    6: # Business jet: restrained navy and gold pinstripes.
+                        if v < 0.10:
+                            pixel_color = stripe
+                        elif absf(v - 0.18) < 0.018:
+                            pixel_color = accent
+                        elif u > 0.84 and v < 0.82:
+                            pixel_color = stripe
+                    _: # Regional airliner: sweeping teal band and navy trailing edge.
+                        if absf(v - (0.28 + 0.38 * u)) < 0.075:
+                            pixel_color = accent
+                        elif absf(v - (0.39 + 0.38 * u)) < 0.028:
+                            pixel_color = stripe
+                        elif v > 0.88:
+                            pixel_color = stripe
             else:
-                if y >= 30 and y <= 45:
-                    pixel_color = accent
-                elif posmod(x + y, 64) < 5:
-                    pixel_color = stripe
+                # Fuselage-specific markings: broad stripes remain readable
+                # on the rounded body UVs and are different for all 8 aircraft.
+                if pattern == 0:
+                    if y >= 18 and y <= 28:
+                        pixel_color = accent
+                    elif y >= 78 and y <= 84:
+                        pixel_color = stripe
+                elif pattern == 1:
+                    if x >= 16 and x <= 29:
+                        pixel_color = accent
+                    elif y >= 88 and y <= 96:
+                        pixel_color = stripe
+                elif pattern == 2:
+                    if posmod(x + y * 2, 58) < 8:
+                        pixel_color = stripe
+                    elif y >= 98:
+                        pixel_color = accent
+                elif pattern == 3:
+                    if y >= 26 and y <= 40:
+                        pixel_color = stripe
+                    elif x >= 92 and y >= 64:
+                        pixel_color = accent
+                elif pattern == 4:
+                    if x <= 18 or x >= 110:
+                        pixel_color = stripe
+                    elif y >= 58 and y <= 74:
+                        pixel_color = accent
+                elif pattern == 5:
+                    if y >= 18 and y <= 25:
+                        pixel_color = stripe
+                    elif x >= 54 and x <= 67:
+                        pixel_color = accent
+                elif pattern == 6:
+                    if y >= 22 and y <= 30:
+                        pixel_color = stripe
+                    elif x >= 102:
+                        pixel_color = accent
+                else:
+                    if y >= 30 and y <= 45:
+                        pixel_color = accent
+                    elif posmod(x + y, 64) < 5:
+                        pixel_color = stripe
+
             image.set_pixel(x, y, pixel_color)
     return ImageTexture.create_from_image(image)
 
