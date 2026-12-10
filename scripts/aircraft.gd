@@ -76,12 +76,78 @@ func setup(plane_spec: PlaneSpec) -> void:
     ground_material.rough = true
     physics_material_override = ground_material
     _build_visual()
+    _add_wing_collision_shapes()
     var collision := CollisionShape3D.new()
     var shape := BoxShape3D.new()
     shape.size = Vector3(0.9, 0.72, 6.5)
     collision.shape = shape
     collision.position = Vector3(0.0, 0.0, 0.0)
     add_child(collision)
+
+func _add_wing_collision_shapes() -> void:
+    if spec == null:
+        return
+    var aircraft_name: String = spec.display_name.to_lower()
+    var glider: bool = aircraft_name.contains("планёр")
+    var bush: bool = aircraft_name.contains("буш") or aircraft_name.contains("stol")
+    var turboprop: bool = aircraft_name.contains("турбовинтовой")
+    var jet: bool = aircraft_name.contains("реактивный") and not aircraft_name.contains("бизнес")
+    var business: bool = aircraft_name.contains("бизнес")
+    var regional: bool = aircraft_name.contains("региональный")
+    var sport: bool = aircraft_name.contains("спортивный")
+
+    var semi_span: float = clampf(spec.wing_span_m, 7.0, 28.0) * 0.5
+    var scale: float = clampf(pow(maxf(spec.mass_kg, 200.0) / 1000.0, 0.20), 0.84, 1.55)
+    var root_chord: float = clampf(spec.mean_chord_m * 1.30, 0.95, 3.2)
+    var tip_chord: float = root_chord * 0.70
+    var thickness: float = 0.16
+    var wing_y: float = 0.50 if (not glider and not jet and not sport and not business and not regional) else (0.16 if glider else -0.08)
+    var sweep_deg: float = 3.0
+    if sport:
+        sweep_deg = 7.0
+    elif jet:
+        sweep_deg = 25.0
+    elif business:
+        sweep_deg = 29.0
+    elif regional:
+        sweep_deg = 19.0
+    elif glider:
+        sweep_deg = 1.0
+    if glider:
+        tip_chord = root_chord * 0.43
+        thickness = 0.10
+    elif bush:
+        tip_chord = root_chord * 0.78
+        thickness = 0.21
+    elif turboprop:
+        tip_chord = root_chord * 0.64
+        thickness = 0.20
+    elif regional:
+        tip_chord = root_chord * 0.52
+        thickness = 0.13
+    elif jet or business:
+        tip_chord = root_chord * 0.48
+        thickness = 0.12
+
+    var sweep_offset: float = tan(deg_to_rad(sweep_deg)) * semi_span
+    var leading_edge_z: float = -0.42
+    var trailing_edge_z: float = maxf(
+        leading_edge_z + root_chord,
+        leading_edge_z + sweep_offset + tip_chord
+    )
+    var collision_depth: float = maxf(trailing_edge_z - leading_edge_z + 0.18, 0.5)
+    var collision_center_z: float = (leading_edge_z + trailing_edge_z) * 0.5
+    var collision_thickness: float = maxf(thickness * 1.8, 0.16)
+    var collision_y: float = wing_y + 0.05
+
+    for side in [-1.0, 1.0]:
+        var wing_collision := CollisionShape3D.new()
+        wing_collision.name = "LeftWingCollision" if side < 0.0 else "RightWingCollision"
+        var wing_box := BoxShape3D.new()
+        wing_box.size = Vector3(semi_span, collision_thickness, collision_depth)
+        wing_collision.shape = wing_box
+        wing_collision.position = Vector3(side * semi_span * 0.5, collision_y, collision_center_z)
+        add_child(wing_collision)
 
 func configure_environment(world: Node3D, weather: RefCounted, magnetic: RefCounted = null) -> void:
     world_model = world
@@ -211,11 +277,26 @@ func _physics_process(delta: float) -> void:
     var force_world: Vector3 = forward * force_body.x + right * force_body.y - aircraft_up * force_body.z
     apply_central_force(force_world)
 
+    var ground_support_ratio: float = clampf(
+        gear_normal_force_n / maxf(mass * 9.80665, 1.0), 0.0, 1.0
+    )
+    var ground_contact_blend: float = ground_support_ratio * (1.0 - smoothstep(0.8, 2.8, height_agl_m))
     var moment_body: Vector3 = aero["moment_body"]
+    # On the runway, tire contact supplies most of the yaw restraint; avoid
+    # allowing low-speed propeller asymmetry to swing the aircraft sideways.
+    moment_body.z *= 1.0 - 0.65 * ground_contact_blend
     var torque_world: Vector3 = forward * moment_body.x + right * moment_body.y - aircraft_up * moment_body.z
     var prop_torque: float = float(aero["propeller_torque_nm"])
     if prop_torque > 0.0:
-        torque_world += forward * -prop_torque
+        # The landing gear reacts most propeller roll torque while the wheels
+        # are loaded. Fade this assistance smoothly as the aircraft lifts off.
+        var prop_torque_scale: float = 1.0 - 0.85 * ground_contact_blend
+        torque_world += forward * -prop_torque * prop_torque_scale
+    if ground_contact_blend > 0.0:
+        var roll_rate: float = angular_velocity.dot(forward)
+        var yaw_rate: float = angular_velocity.dot(aircraft_up)
+        torque_world -= forward * roll_rate * maxf(spec.inertia_ix_kgm2, 100.0) * 0.8 * ground_contact_blend
+        torque_world -= aircraft_up * yaw_rate * maxf(spec.inertia_iz_kgm2, 100.0) * 0.45 * ground_contact_blend
     apply_torque(torque_world)
 
     # WGS84 normal gravity plus local transport/Coriolis terms in NED.
