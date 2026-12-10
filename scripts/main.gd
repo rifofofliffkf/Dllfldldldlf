@@ -4,6 +4,7 @@ const WorldScript = preload("res://scripts/world_builder.gd")
 const AircraftScript = preload("res://scripts/aircraft.gd")
 const FlightOverlayScript = preload("res://scripts/flight_overlay.gd")
 const EarthModelScript = preload("res://scripts/earth_model.gd")
+const WeatherModelScript = preload("res://scripts/weather_model.gd")
 const SimulationClockScript = preload("res://scripts/simulation_clock.gd")
 const PLANE_FILES := [
     "res://resources/planes/trainer.tres",
@@ -21,6 +22,7 @@ const MAIN_RUNWAY_Y := 35.0
 
 var world: WorldBuilder
 var simulation_clock: SimulationClock
+var weather_model: RefCounted
 var time_label: Label
 var aircraft: Aircraft
 var camera: Camera3D
@@ -67,6 +69,7 @@ func _ready() -> void:
     world.name = "IslandWorld"
     add_child(world)
     world.build_world()
+    weather_model = WeatherModelScript.new(3204026)
     simulation_clock = SimulationClockScript.new()
     simulation_clock.start()
     _update_world_time()
@@ -235,6 +238,16 @@ func _build_interface() -> void:
     plane_option.item_selected.connect(_on_plane_selected)
     menu_box.add_child(plane_option)
 
+    var weather_caption := Label.new()
+    weather_caption.text = "Погода (работает офлайн)"
+    menu_box.add_child(weather_caption)
+    var weather_option := OptionButton.new()
+    weather_option.add_item("Штиль", 0)
+    weather_option.add_item("Ветер", 1)
+    weather_option.add_item("Шторм", 2)
+    weather_option.item_selected.connect(_on_weather_selected)
+    menu_box.add_child(weather_option)
+
     var mode_caption := Label.new()
     mode_caption.text = "Режим полёта"
     menu_box.add_child(mode_caption)
@@ -391,6 +404,7 @@ func _start_flight() -> void:
     aircraft = AircraftScript.new()
     aircraft.name = "PlayerAircraft"
     aircraft.setup(spec)
+    aircraft.configure_environment(world, weather_model)
     aircraft.body_entered.connect(_on_aircraft_body_entered)
     add_child(aircraft)
     aircraft.global_position = MAIN_START
@@ -606,6 +620,10 @@ func _show_settings() -> void:
         menu_panel.get_child(0).add_child(button)
     var scheme_names := ["Джойстик", "Гироскоп", "Для новичка"]
     button.text = "Управление: %s · чувствительность: %.1f" % [scheme_names[control_scheme], sensitivity]
+
+func _on_weather_selected(index: int) -> void:
+    if weather_model != null:
+        weather_model.set_preset(index)
 
 func _on_plane_selected(index: int) -> void:
     selected_plane = index
