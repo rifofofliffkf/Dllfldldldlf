@@ -289,10 +289,10 @@ static func _wing_pair(root: Node3D, semi: float, root_chord: float, tip_chord: 
 		mi.material_override = material
 		root.add_child(mi)
 		if controls:
-			var fx := side * semi * 0.34
+			var fx: float = side * semi * 0.34
 			var fz := zoff + sweep*0.34 + lerpf(root_chord,tip_chord,0.34)*0.88
 			_box(root,Vector3(semi*0.30,0.055,maxf(root_chord*0.16,0.12)),Vector3(fx,y-0.035,fz),accent,label+"Flap")
-			var ax := side * semi * 0.79
+			var ax: float = side * semi * 0.79
 			var az := zoff + sweep*0.79 + lerpf(root_chord,tip_chord,0.79)*0.87
 			_box(root,Vector3(semi*0.17,0.045,maxf(tip_chord*0.18,0.10)),Vector3(ax,y+0.025,az),accent,label+"Aileron")
 
