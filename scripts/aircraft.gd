@@ -1,7 +1,14 @@
 extends RigidBody3D
 class_name Aircraft
 
+const FlightDynamicsScript = preload("res://scripts/flight_dynamics.gd")
+const AtmosphereModelScript = preload("res://scripts/atmosphere_model.gd")
+const EarthModelScript = preload("res://scripts/earth_model.gd")
+const WeatherModelScript = preload("res://scripts/weather_model.gd")
+
 var spec: PlaneSpec
+var world_model: Node3D
+var weather_model: RefCounted
 var throttle: float = 0.0
 var pitch_input: float = 0.0
 var roll_input: float = 0.0
@@ -13,105 +20,182 @@ var wheel_brake: bool = false
 var stalled: bool = false
 var last_aoa_deg: float = 0.0
 var load_factor: float = 1.0
+var indicated_airspeed_ms: float = 0.0
+var true_airspeed_ms: float = 0.0
+var mach_number: float = 0.0
+var density_altitude_m: float = 0.0
+var fuel_remaining_kg: float = 0.0
+var current_wind_ned := Vector3.ZERO
 
-const AIR_DENSITY := 1.225
-const GRAVITY := 9.81
-const LIFT_SLOPE := 4.8
-const INDUCED_DRAG_FACTOR := 0.055
-const OVERSPEED_BRAKE_G := 2.0
+var _separated_flow: float = 1.0
+var _alpha_previous: float = 0.0
+var _engine_thrust_n: float = 0.0
+var _elevator_actual: float = 0.0
+var _aileron_actual: float = 0.0
+var _rudder_actual: float = 0.0
+var _flap_actual: float = 0.0
+var _fuel_mass_burned: float = 0.0
 
 func setup(plane_spec: PlaneSpec) -> void:
     spec = plane_spec
     mass = spec.mass_kg
+    fuel_remaining_kg = maxf(spec.fuel_capacity_kg, 0.0)
+    gravity_scale = 0.0
     linear_damp = 0.015
-    angular_damp = 1.35
+    angular_damp = 0.015
     can_sleep = false
+    continuous_cd = true
+    contact_monitor = true
+    max_contacts_reported = 8
+    inertia = Vector3(
+        maxf(spec.inertia_iy_kgm2, 1.0),
+        maxf(spec.inertia_iz_kgm2, 1.0),
+        maxf(spec.inertia_ix_kgm2, 1.0)
+    )
     var ground_material := PhysicsMaterial.new()
     ground_material.friction = 0.65
     ground_material.bounce = 0.0
     ground_material.rough = true
     physics_material_override = ground_material
-    continuous_cd = true
-    contact_monitor = true
-    max_contacts_reported = 4
     _build_visual()
     var collision := CollisionShape3D.new()
     var shape := BoxShape3D.new()
-    shape.size = Vector3(5.8, 1.5, 7.8)
+    shape.size = Vector3(0.9, 0.72, 6.5)
     collision.shape = shape
+    collision.position = Vector3(0.0, 0.0, 0.0)
     add_child(collision)
 
-func _physics_process(_delta: float) -> void:
+func configure_environment(world: Node3D, weather: RefCounted) -> void:
+    world_model = world
+    weather_model = weather
+
+func _physics_process(delta: float) -> void:
     if spec == null:
         return
+    var dt: float = clampf(delta, 0.001, 0.05)
+    if weather_model == null:
+        weather_model = WeatherModelScript.new()
 
-    var velocity := linear_velocity
-    var speed := velocity.length()
+    var latitude_deg: float = 32.0
+    var longitude_deg: float = -40.0
+    var height_m: float = global_position.y
+    var height_agl_m: float = maxf(height_m, 0.0)
+    if world_model != null and world_model.has_method("local_to_geodetic"):
+        var geo: Dictionary = world_model.call("local_to_geodetic", global_position)
+        latitude_deg = float(geo.get("latitude_deg", latitude_deg))
+        longitude_deg = float(geo.get("longitude_deg", longitude_deg))
+        height_m = float(geo.get("height_m", height_m))
+        if world_model.has_method("h_terr"):
+            height_agl_m = maxf(0.0, height_m - float(world_model.call("h_terr", latitude_deg, longitude_deg)))
+
+    var weather := weather_model as WeatherModel
+    if weather != null:
+        current_wind_ned = weather.update(dt, height_agl_m, linear_velocity.length(), latitude_deg, spec.wing_span_m)
+    else:
+        current_wind_ned = Vector3.ZERO
+
+    # NED (north, east, down) -> game ENU-like axes (east, up, south).
+    var wind_world := Vector3(current_wind_ned.y, -current_wind_ned.z, -current_wind_ned.x)
+    var air_velocity_world: Vector3 = linear_velocity - wind_world
+    var body_velocity_scene: Vector3 = global_basis.inverse() * air_velocity_world
+    var velocity_body := Vector3(-body_velocity_scene.z, body_velocity_scene.x, -body_velocity_scene.y)
+    true_airspeed_ms = velocity_body.length()
+
+    var weather_settings: Dictionary = weather.get_atmosphere_settings() if weather != null else {}
+    var qnh: float = float(weather_settings.get("qnh_pa", 101325.0))
+    var disa: float = float(weather_settings.get("disa_k", 0.0))
+    var humidity: float = float(weather_settings.get("relative_humidity", 0.0))
+    var atmosphere: Dictionary = AtmosphereModelScript.calculate(
+        height_m, qnh, disa, humidity, true_airspeed_ms, spec.mean_chord_m
+    )
+    var density: float = float(atmosphere["density_kg_m3"])
+    var speed_of_sound: float = float(atmosphere["speed_of_sound_ms"])
+    indicated_airspeed_ms = float(atmosphere["calibrated_airspeed_ms"])
+    mach_number = float(atmosphere["mach"])
+    density_altitude_m = float(atmosphere["density_altitude_m"])
+
+    var angular_scene: Vector3 = global_basis.inverse() * angular_velocity
+    var rates_body := Vector3(-angular_scene.z, angular_scene.x, -angular_scene.y)
+    # Convert rates relative to the rotating Earth into the inertial body rates.
+    var lat_rad: float = deg_to_rad(latitude_deg)
+    var earth_rate_world := Vector3(0.0, EarthModelScript.OMEGA_E * sin(lat_rad), -EarthModelScript.OMEGA_E * cos(lat_rad))
+    var earth_rate_scene: Vector3 = global_basis.inverse() * earth_rate_world
+    rates_body -= Vector3(-earth_rate_scene.z, earth_rate_scene.x, -earth_rate_scene.y)
+
+    # Smooth actuator travel; command limits and rates are physical, not instant.
+    _elevator_actual = move_toward(_elevator_actual, -pitch_input * deg_to_rad(23.0), deg_to_rad(60.0) * dt)
+    _aileron_actual = move_toward(_aileron_actual, roll_input * deg_to_rad(20.0), deg_to_rad(90.0) * dt)
+    _rudder_actual = move_toward(_rudder_actual, yaw_input * deg_to_rad(16.0), deg_to_rad(60.0) * dt)
+    _flap_actual = move_toward(_flap_actual, float(flaps) / 2.0, dt / 2.0)
+
+    var controls := {
+        "elevator": _elevator_actual,
+        "aileron": _aileron_actual,
+        "rudder": _rudder_actual,
+        "flaps": _flap_actual,
+        "gear_down": gear_deployed,
+        "airbrake": airbrake,
+        "throttle": throttle
+    }
+    var aero: Dictionary = FlightDynamicsScript.calculate(
+        spec, velocity_body, rates_body, density, speed_of_sound, controls,
+        _separated_flow, _alpha_previous, _engine_thrust_n, dt, height_agl_m
+    )
+    _separated_flow = float(aero["separated_flow"])
+    _alpha_previous = float(aero["alpha_rad"])
+    _engine_thrust_n = float(aero["engine_thrust_n"])
+    last_aoa_deg = rad_to_deg(_alpha_previous)
+    stalled = bool(aero["stall"])
+    load_factor = float(aero["lift_n"]) / maxf(mass * 9.80665, 1.0)
+
     var forward := -global_basis.z.normalized()
+    var right := global_basis.x.normalized()
     var aircraft_up := global_basis.y.normalized()
+    var force_body: Vector3 = aero["force_body"]
+    var force_world: Vector3 = forward * force_body.x + right * force_body.y - aircraft_up * force_body.z
+    apply_central_force(force_world)
 
-    stalled = false
-    load_factor = 1.0
-    if speed > 1.0:
-        var velocity_direction := velocity / speed
-        # Calculate angle of attack in aircraft-local coordinates.
-        # Forward travel is local -Z; upward airflow relative to the wing is negative local Y.
-        var local_velocity := global_basis.inverse() * velocity
-        var aoa := atan2(-local_velocity.y, maxf(0.1, -local_velocity.z))
-        last_aoa_deg = rad_to_deg(aoa)
+    var moment_body: Vector3 = aero["moment_body"]
+    var torque_world: Vector3 = forward * -moment_body.x + right * moment_body.y - aircraft_up * moment_body.z
+    var prop_torque: float = float(aero["propeller_torque_nm"])
+    if prop_torque > 0.0:
+        torque_world += forward * -prop_torque
+    apply_torque(torque_world)
 
-        var critical_aoa := deg_to_rad(spec.critical_aoa_deg)
-        var cl := clampf(0.20 + aoa * LIFT_SLOPE + float(flaps) * 0.32, -0.85, 1.65)
-        stalled = absf(aoa) > critical_aoa or speed < spec.stall_speed_ms * 0.78
+    # WGS84 normal gravity plus local transport/Coriolis terms in NED.
+    var gravity: float = EarthModelScript.normal_gravity(latitude_deg, height_m)
+    apply_central_force(Vector3.DOWN * mass * gravity)
+    var n_radius: float = EarthModelScript.prime_vertical_radius(lat_rad)
+    var m_radius: float = EarthModelScript.meridian_radius(lat_rad)
+    var velocity_ned := Vector3(-linear_velocity.z, linear_velocity.x, -linear_velocity.y)
+    var omega_ie_n := Vector3(EarthModelScript.OMEGA_E * cos(lat_rad), 0.0, -EarthModelScript.OMEGA_E * sin(lat_rad))
+    var velocity_east: float = velocity_ned.y
+    var velocity_north: float = velocity_ned.x
+    var omega_en_n := Vector3(
+        velocity_east / maxf(n_radius + height_m, 1.0),
+        -velocity_north / maxf(m_radius + height_m, 1.0),
+        -velocity_east * tan(lat_rad) / maxf(n_radius + height_m, 1.0)
+    )
+    var coriolis_ned: Vector3 = -(2.0 * omega_ie_n + omega_en_n).cross(velocity_ned)
+    var coriolis_world := Vector3(coriolis_ned.y, -coriolis_ned.z, -coriolis_ned.x)
+    apply_central_force(coriolis_world * mass)
 
-        if absf(aoa) > critical_aoa:
-            var excess_aoa := absf(aoa) - critical_aoa
-            cl *= clampf(1.0 - excess_aoa * 2.4, 0.12, 1.0)
-        if speed < spec.stall_speed_ms:
-            cl *= clampf(speed / maxf(spec.stall_speed_ms, 1.0), 0.0, 1.0)
+    # Fuel burn follows engine type and power/thrust, and changes total aircraft mass.
+    var fuel_flow: float = maxf(float(aero["fuel_flow_kg_s"]), 0.0)
+    var burned: float = minf(fuel_remaining_kg, fuel_flow * dt)
+    fuel_remaining_kg -= burned
+    _fuel_mass_burned += burned
+    if spec.fuel_capacity_kg > 0.0:
+        var empty_mass: float = clampf(spec.empty_mass_kg, spec.mass_kg * 0.55, spec.mass_kg)
+        mass = maxf(empty_mass, spec.mass_kg - _fuel_mass_burned)
+    if fuel_remaining_kg <= 0.0 and spec.engine_type != "glider":
+        _engine_thrust_n = 0.0
 
-        var dynamic_pressure := 0.5 * AIR_DENSITY * speed * speed
-        var lift_force := dynamic_pressure * spec.wing_area_m2 * cl
-        var positive_limit := mass * GRAVITY * spec.max_positive_g
-        var negative_limit := mass * GRAVITY * spec.max_negative_g
-        lift_force = clampf(lift_force, -negative_limit, positive_limit)
-
-        # Lift is perpendicular to the relative airflow, not the world vertical.
-        var lift_direction := aircraft_up - velocity_direction * aircraft_up.dot(velocity_direction)
-        if lift_direction.length_squared() > 0.0001:
-            lift_direction = lift_direction.normalized()
-            apply_central_force(lift_direction * lift_force)
-            load_factor = lift_force / maxf(mass * GRAVITY, 1.0)
-
-        var drag_coefficient := spec.drag_coefficient + INDUCED_DRAG_FACTOR * cl * cl
-        if gear_deployed:
-            drag_coefficient += 0.018
-        if airbrake and spec.jet_airbrake:
-            drag_coefficient *= 2.6
-        var drag_force := dynamic_pressure * spec.wing_area_m2 * drag_coefficient
-        apply_central_force(-velocity_direction * drag_force)
-
-        # A smooth aerodynamic overspeed penalty replaces an abrupt velocity clamp.
-        var overspeed_ratio := maxf(0.0, speed / maxf(spec.max_speed_ms, 1.0) - 1.0)
-        if overspeed_ratio > 0.0:
-            var brake_g := minf(6.0, OVERSPEED_BRAKE_G * overspeed_ratio * overspeed_ratio)
-            apply_central_force(-velocity_direction * mass * GRAVITY * brake_g)
-
-    apply_central_force(forward * spec.max_thrust_n * throttle)
-
-    # Control authority grows with dynamic pressure and fades near/under stall speed.
-    var authority := clampf(pow(speed / maxf(spec.stall_speed_ms, 1.0), 2.0), 0.08, 1.0)
-    var torque_scale := 1450.0 * spec.maneuverability * authority
-    apply_torque(global_basis.x * pitch_input * torque_scale)
-    apply_torque(global_basis.z * -roll_input * torque_scale * 1.05)
-    apply_torque(global_basis.y * yaw_input * torque_scale * 0.32)
-
-    # Aerodynamic damping discourages endless spins while preserving manoeuvrability.
-    if speed > 8.0:
-        apply_torque(-angular_velocity * (0.8 + speed * 0.012))
-
-    if gear_deployed and wheel_brake and global_position.y < 42.0 and speed > 0.1:
-        apply_central_force(-velocity.normalized() * minf(mass * 7.0, speed * mass * 2.2))
+    # A progressive brake force is used in addition to contact friction on the runway.
+    if gear_deployed and wheel_brake and height_agl_m < 3.0 and linear_velocity.length() > 0.1:
+        var horizontal_velocity := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+        if horizontal_velocity.length_squared() > 0.001:
+            apply_central_force(-horizontal_velocity.normalized() * minf(mass * 5.0, horizontal_velocity.length() * mass * 1.5))
 
 func _build_visual() -> void:
     var body_mat := StandardMaterial3D.new()
