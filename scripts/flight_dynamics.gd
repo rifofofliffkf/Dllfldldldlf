@@ -123,19 +123,20 @@ static func calculate(
 
     var rho_ratio: float = clampf(density / 1.225, 0.04, 1.25)
     var thrust_command: float = 0.0
+    var shaft_power: float = 0.0
     var throttle: float = clampf(float(controls.get("throttle", 0.0)), 0.0, 1.0)
     if spec.engine_type == "jet":
         thrust_command = spec.max_thrust_n * throttle * pow(rho_ratio, 0.7) * maxf(0.15, 1.0 - spec.jet_mach_loss * mach + spec.jet_mach_gain * mach * mach)
     elif spec.engine_type == "glider":
         thrust_command = 0.0
     else:
-        var power: float = spec.max_power_w * throttle * clampf((rho_ratio - 0.12) / 0.88, 0.08, 1.08)
+        shaft_power = spec.max_power_w * throttle * clampf((rho_ratio - 0.12) / 0.88, 0.08, 1.08)
         var disk_area: float = PI * pow(maxf(spec.propeller_diameter_m, 0.5) * 0.5, 2.0)
-        var static_thrust: float = pow(maxf(2.0 * density * disk_area * power * power, 0.0), 1.0 / 3.0) * pow(0.72, 2.0 / 3.0)
+        var static_thrust: float = pow(maxf(2.0 * density * disk_area * shaft_power * shaft_power, 0.0), 1.0 / 3.0) * pow(0.72, 2.0 / 3.0)
         var prop_efficiency: float = clampf(spec.propeller_efficiency - 0.0012 * speed, 0.52, 0.86)
         thrust_command = minf(spec.max_thrust_n * throttle, static_thrust)
         if speed > 7.0:
-            thrust_command = minf(thrust_command, prop_efficiency * power / maxf(speed, 9.0))
+            thrust_command = minf(thrust_command, prop_efficiency * shaft_power / maxf(speed, 9.0))
     var engine_tau: float = 0.65 if spec.engine_type == "jet" else 1.8
     var engine_thrust: float = engine_thrust_previous + (thrust_command - engine_thrust_previous) * (1.0 - exp(-maxf(dt, 0.0) / engine_tau))
     var thrust_force_body := Vector3(engine_thrust, 0.0, 0.0)
@@ -145,10 +146,10 @@ static func calculate(
     if spec.engine_type == "jet":
         fuel_flow = engine_thrust * spec.tsfc_kg_per_ns
     elif spec.engine_type != "glider":
-        fuel_flow = power * spec.bsfc_kg_per_j
+        fuel_flow = shaft_power * spec.bsfc_kg_per_j
     var prop_torque: float = 0.0
     if spec.engine_type == "prop" or spec.engine_type == "turboprop":
-        prop_torque = power / maxf(spec.propeller_rpm * TAU / 60.0, 1.0)
+        prop_torque = shaft_power / maxf(spec.propeller_rpm * TAU / 60.0, 1.0)
 
     return {
         "force_body": total_force_body,
