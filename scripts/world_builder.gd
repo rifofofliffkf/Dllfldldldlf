@@ -1,8 +1,8 @@
 extends Node3D
 class_name WorldBuilder
 
-const GRID := 141
-const HALF_SIZE := 4200.0
+const GRID := 181
+const HALF_SIZE := 8500.0
 const MAIN_RUNWAY_Y := 35.0
 const SMALL_RUNWAY_Y := 47.0
 
@@ -28,17 +28,31 @@ func _build_ocean() -> void:
     add_child(ocean)
 
 func _height(x: float, z: float) -> float:
-    var radius := Vector2(x, z).length()
-    var land_height := 18.0 + 38.0 * exp(-pow(radius / 2850.0, 2.0))
-    land_height += 68.0 * exp(-pow(Vector2(x + 1600.0, z + 1300.0).length() / 980.0, 2.0))
-    land_height += 54.0 * exp(-pow(Vector2(x - 1450.0, z - 1450.0).length() / 900.0, 2.0))
-    land_height += 42.0 * exp(-pow(Vector2(x + 450.0, z - 2550.0).length() / 820.0, 2.0))
+    var main_radius := Vector2(x, z).length()
+    var main_height := 18.0 + 38.0 * exp(-pow(main_radius / 2850.0, 2.0))
+    main_height += 68.0 * exp(-pow(Vector2(x + 1600.0, z + 1300.0).length() / 980.0, 2.0))
+    main_height += 54.0 * exp(-pow(Vector2(x - 1450.0, z - 1450.0).length() / 900.0, 2.0))
+    main_height += 42.0 * exp(-pow(Vector2(x + 450.0, z - 2550.0).length() / 820.0, 2.0))
+    var main_coast := 1.0 - smoothstep(3300.0, 4200.0, main_radius)
+    var height := lerpf(-5.0, main_height, main_coast)
 
-    # Fade the island smoothly into the sea instead of ending in a square edge.
-    var coastline := 1.0 - smoothstep(3300.0, 4200.0, radius)
-    var height := lerpf(-5.0, land_height, coastline)
+    # Satellite islands: center X, center Z, coastline radius, peak elevation.
+    var islands := [
+        Vector4(-5350.0, -1700.0, 1450.0, 105.0),
+        Vector4(5200.0, 1700.0, 1650.0, 135.0),
+        Vector4(-2450.0, 5850.0, 1120.0, 82.0),
+        Vector4(4300.0, -5650.0, 1320.0, 96.0),
+        Vector4(250.0, -6900.0, 900.0, 72.0)
+    ]
+    for island in islands:
+        var distance := Vector2(x - island.x, z - island.y).length()
+        var coast := 1.0 - smoothstep(island.z * 0.72, island.z, distance)
+        if coast > 0.0:
+            var peak := island.w * exp(-pow(distance / (island.z * 0.48), 2.0))
+            var island_height := lerpf(-5.0, 12.0 + peak, coast)
+            height = maxf(height, island_height)
 
-    # Blend broad, level aprons around both runways into the surrounding terrain.
+    # Flatten safe runway aprons while keeping the rest of the terrain irregular.
     var main_flat_x := 1.0 - smoothstep(55.0, 250.0, absf(x))
     var main_flat_z := 1.0 - smoothstep(900.0, 1220.0, absf(z))
     height = lerpf(height, MAIN_RUNWAY_Y - 1.0, main_flat_x * main_flat_z)
@@ -94,7 +108,7 @@ func _build_island() -> void:
     var body := StaticBody3D.new()
     body.name = "IslandCollision"
     var ground_material := PhysicsMaterial.new()
-    ground_material.friction = 0.02
+    ground_material.friction = 0.75
     ground_material.rough = true
     body.physics_material_override = ground_material
     var collision := CollisionShape3D.new()
@@ -114,7 +128,7 @@ func _make_runway(center: Vector3, size: Vector2, label_text: String) -> void:
     var runway_body := StaticBody3D.new()
     runway_body.name = "RunwayCollision"
     var runway_material := PhysicsMaterial.new()
-    runway_material.friction = 0.02
+    runway_material.friction = 0.75
     runway_material.rough = true
     runway_body.physics_material_override = runway_material
     runway_body.position = center
@@ -135,18 +149,6 @@ func _make_runway(center: Vector3, size: Vector2, label_text: String) -> void:
     mat.roughness = 0.96
     surface.material_override = mat
     add_child(surface)
-
-    for z_sign in [-1.0, 1.0]:
-        var marking := MeshInstance3D.new()
-        var marking_mesh := BoxMesh.new()
-        marking_mesh.size = Vector3(2.2, 0.08, size.y * 0.9)
-        marking.mesh = marking_mesh
-        marking.position = center + Vector3(0, 0.42, 0)
-        var white := StandardMaterial3D.new()
-        white.albedo_color = Color(0.92, 0.91, 0.82)
-        marking.material_override = white
-        add_child(marking)
-        break
 
     for i in range(8):
         var dash := MeshInstance3D.new()
@@ -180,17 +182,15 @@ func _build_trees() -> void:
     var transforms: Array[Transform3D] = []
     var rng := RandomNumberGenerator.new()
     rng.seed = 73421
-    for i in range(360):
-        var x := rng.randf_range(-3700, 3700)
-        var z := rng.randf_range(-3700, 3700)
-        if Vector2(x, z).length() > 3800:
-            continue
+    for i in range(900):
+        var x := rng.randf_range(-8200, 8200)
+        var z := rng.randf_range(-8200, 8200)
         if (absf(x) < 170 and absf(z) < 1050) or (absf(x - 2200) < 150 and absf(z + 650) < 480):
             continue
         var y := _height(x, z)
-        if y < 20.0:
+        if y < 25.0:
             continue
-        var s := rng.randf_range(0.75, 1.35)
+        var s := rng.randf_range(0.75, 1.45)
         transforms.append(Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(x, y + 5.0 * s, z)))
     mm.instance_count = transforms.size()
     for i in range(transforms.size()):
