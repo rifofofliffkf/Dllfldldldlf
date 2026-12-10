@@ -94,6 +94,7 @@ static func calculate(
     var ground_phi: float = pow(16.0 * maxf(height_agl_m, 0.0) / span, 2.0)
     ground_phi /= 1.0 + ground_phi
     var cl_ground: float = cl * (1.0 + (1.0 - ground_phi) * clampf(spec.ground_effect_lift_gain, 0.0, 0.3))
+    cl_ground = clampf(cl_ground, -negative_cl_limit, positive_cl_limit)
     var induced_drag: float = cl * cl * induced_factor * ground_phi
     var mcrit: float = clampf(spec.critical_mach - 0.08 * maxf(cl, 0.0), 0.48, 0.92)
     var wave_drag: float = 20.0 * pow(maxf(mach - mcrit, 0.0), 4.0)
@@ -170,7 +171,8 @@ static func calculate(
     var prop_torque: float = 0.0
     if spec.engine_type == "prop" or spec.engine_type == "turboprop":
         var prop_omega: float = propeller_rpm * TAU / 60.0
-        prop_torque = shaft_power / maxf(prop_omega, 1.0)
+        var safe_prop_omega: float = maxf(prop_omega, spec.propeller_rpm * TAU / 60.0 * 0.25)
+        prop_torque = shaft_power / maxf(safe_prop_omega, 1.0)
         var rotor_momentum: float = spec.propeller_inertia_kgm2 * prop_omega * spec.propeller_rotation_direction
         moment_body -= rates_body.cross(Vector3(rotor_momentum, 0.0, 0.0))
         moment_body.z += spec.p_factor_coefficient * engine_thrust * sin(alpha) * maxf(spec.propeller_diameter_m, 0.5)

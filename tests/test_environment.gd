@@ -143,6 +143,8 @@ func _test_flight_dynamics() -> void:
     spec.max_positive_g = 2.0
     var limited: Dictionary = FlightDynamics.calculate(spec, Vector3(100.0, 0.0, 10.0), Vector3.ZERO, 1.225, 340.0, controls, 1.0, 0.0, 0.0, 1.0 / 120.0, 100.0, spec.mass_kg)
     _expect(float(limited["lift_n"]) <= spec.mass_kg * 9.80665 * 2.0 + 1.0, "Positive structural G limit was exceeded")
+    var near_ground: Dictionary = FlightDynamics.calculate(spec, Vector3(45.0, 0.0, 8.0), Vector3.ZERO, 1.225, 340.0, controls, 1.0, 0.0, 0.0, 1.0 / 120.0, 0.1, spec.mass_kg)
+    _expect(float(near_ground["lift_n"]) <= spec.mass_kg * 9.80665 * 2.0 + 1.0, "Ground effect exceeded structural G limit")
     var stopped: Dictionary = FlightDynamics.calculate(spec, Vector3(40.0, 0.0, 0.0), Vector3.ZERO, 1.225, 340.0, {"throttle": 1.0, "engine_enabled": false}, 1.0, 0.0, 0.0, 1.0 / 120.0, 100.0)
     _expect(float(stopped["engine_thrust_n"]) < 1.0, "Engine produced thrust with fuel supply disabled")
 
