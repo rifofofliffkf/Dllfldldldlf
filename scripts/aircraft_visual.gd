@@ -198,9 +198,12 @@ static func _livery(base: Color, accent: Color, stripe: Color, pattern: int, win
 	return m
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ua: Vector2, ub: Vector2, uc: Vector2) -> void:
-	st.set_uv(ua); st.add_vertex(a)
-	st.set_uv(ub); st.add_vertex(b)
-	st.set_uv(uc); st.add_vertex(c)
+	st.set_uv(ua)
+	st.add_vertex(a)
+	st.set_uv(ub)
+	st.add_vertex(b)
+	st.set_uv(uc)
+	st.add_vertex(c)
 
 static func _fuselage(root: Node3D, length: float, width: float, height: float, material: Material) -> void:
 	var rings: Array[Vector3] = [
@@ -259,20 +262,26 @@ static func _wing_pair(root: Node3D, semi: float, root_chord: float, tip_chord: 
 				var p01 := _wing_pt(f0,u1,side,semi,root_chord,tip_chord,sweep,y,thick,true,zoff)
 				var p10 := _wing_pt(f1,u0,side,semi,root_chord,tip_chord,sweep,y,thick,true,zoff)
 				var p11 := _wing_pt(f1,u1,side,semi,root_chord,tip_chord,sweep,y,thick,true,zoff)
-				var uv00 := Vector2(u0,f0); var uv01 := Vector2(u1,f0)
-				var uv10 := Vector2(u0,f1); var uv11 := Vector2(u1,f1)
+				var uv00 := Vector2(u0,f0)
+				var uv01 := Vector2(u1,f0)
+				var uv10 := Vector2(u0,f1)
+				var uv11 := Vector2(u1,f1)
 				if side > 0.0:
-					_tri(st,p00,p01,p11,uv00,uv01,uv11); _tri(st,p00,p11,p10,uv00,uv11,uv10)
+					_tri(st,p00,p01,p11,uv00,uv01,uv11)
+					_tri(st,p00,p11,p10,uv00,uv11,uv10)
 				else:
-					_tri(st,p00,p11,p01,uv00,uv11,uv01); _tri(st,p00,p10,p11,uv00,uv10,uv11)
+					_tri(st,p00,p11,p01,uv00,uv11,uv01)
+					_tri(st,p00,p10,p11,uv00,uv10,uv11)
 				var q00 := _wing_pt(f0,u0,side,semi,root_chord,tip_chord,sweep,y,thick,false,zoff)
 				var q01 := _wing_pt(f0,u1,side,semi,root_chord,tip_chord,sweep,y,thick,false,zoff)
 				var q10 := _wing_pt(f1,u0,side,semi,root_chord,tip_chord,sweep,y,thick,false,zoff)
 				var q11 := _wing_pt(f1,u1,side,semi,root_chord,tip_chord,sweep,y,thick,false,zoff)
 				if side > 0.0:
-					_tri(st,q00,q11,q01,uv00,uv11,uv01); _tri(st,q00,q10,q11,uv00,uv10,uv11)
+					_tri(st,q00,q11,q01,uv00,uv11,uv01)
+					_tri(st,q00,q10,q11,uv00,uv10,uv11)
 				else:
-					_tri(st,q00,q01,q11,uv00,uv01,uv11); _tri(st,q00,q11,q10,uv00,uv11,uv10)
+					_tri(st,q00,q01,q11,uv00,uv01,uv11)
+					_tri(st,q00,q11,q10,uv00,uv11,uv10)
 		st.generate_normals()
 		var mi := MeshInstance3D.new()
 		mi.name = label + ("Left" if side < 0.0 else "Right")
