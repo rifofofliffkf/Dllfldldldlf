@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="PlaneSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plane_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Планёр"
+mass_kg = 520.0
+max_thrust_n = 900.0
+wing_area_m2 = 16.0
+stall_speed_ms = 22.0
+max_speed_ms = 82.0
+maneuverability = 0.82
+max_positive_g = 4.0
+max_negative_g = 1.5
+critical_aoa_deg = 18.0
+drag_coefficient = 0.018
+jet_airbrake = false
