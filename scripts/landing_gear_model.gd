@@ -108,5 +108,11 @@ static func calculate_contact(
         "surface_normal_world": surface_normal
     }
 
+static func terrain_penetration_correction(clearance_m: float, skin_m: float = 0.06) -> float:
+    # Ignore sub-centimetre solver noise; otherwise restore a small safety gap.
+    if clearance_m >= -0.015:
+        return 0.0
+    return -clearance_m + maxf(skin_m, 0.0)
+
 static func radar_altitude(aircraft_height_m: float, terrain_height_m: float) -> float:
     return maxf(0.0, aircraft_height_m - terrain_height_m)
