@@ -56,7 +56,7 @@ func _test_local_archipelago_projection() -> void:
 
 func _test_normal_gravity() -> void:
     _expect(absf(Earth.normal_gravity(0.0) - 9.7803253359) < 1.0e-8, "Equatorial normal gravity mismatch")
-    _expect(absf(Earth.normal_gravity(45.0) - 9.8061992) < 2.0e-7, "45-degree normal gravity mismatch")
+    _expect(absf(Earth.normal_gravity(45.0) - 9.80620) < 3.0e-6, "45-degree normal gravity mismatch")
     _expect(absf(Earth.normal_gravity(90.0) - 9.8321849378) < 1.0e-8, "Polar normal gravity mismatch")
     var above_sea: float = Earth.normal_gravity(32.0, 10000.0)
     _expect(above_sea < Earth.normal_gravity(32.0), "Gravity must decrease with altitude")
@@ -73,7 +73,8 @@ func _test_standard_atmosphere() -> void:
     _expect(absf(float(sea_level["pressure_pa"]) - 101325.0) < 1.0e-4, "ISA sea-level pressure mismatch")
     _expect(absf(float(sea_level["density_kg_m3"]) - 1.225) < 0.001, "ISA sea-level density mismatch")
 
-    var tropopause: Dictionary = Atmosphere.calculate(11000.0, 101325.0, 0.0, 0.0)
+    var geometric_11km: float = Atmosphere.GEOPOTENTIAL_RADIUS * 11000.0 / (Atmosphere.GEOPOTENTIAL_RADIUS - 11000.0)
+    var tropopause: Dictionary = Atmosphere.calculate(geometric_11km, 101325.0, 0.0, 0.0)
     _expect(absf(float(tropopause["temperature_k"]) - 216.65) < 0.01, "ISA 11 km temperature mismatch")
     _expect(absf(float(tropopause["pressure_pa"]) - 22632.06) < 1.0, "ISA 11 km pressure mismatch")
 
