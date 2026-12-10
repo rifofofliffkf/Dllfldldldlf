@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="PlaneSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plane_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Двухмоторный турбовинтовой"
+mass_kg = 2400.0
+max_thrust_n = 18000.0
+wing_area_m2 = 32.0
+stall_speed_ms = 45.0
+max_speed_ms = 155.0
+maneuverability = 0.72
+max_positive_g = 3.0
+max_negative_g = 1.2
+critical_aoa_deg = 15.0
+drag_coefficient = 0.038
+jet_airbrake = false
