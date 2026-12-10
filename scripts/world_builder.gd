@@ -1,10 +1,44 @@
 extends Node3D
 class_name WorldBuilder
 
+const EarthModelScript = preload("res://scripts/earth_model.gd")
+const ORIGIN_LATITUDE_DEG: float = 32.0
+const ORIGIN_LONGITUDE_DEG: float = -40.0
 const GRID := 181
 const HALF_SIZE := 8500.0
 const MAIN_RUNWAY_Y := 35.0
 const SMALL_RUNWAY_Y := 47.0
+
+var sky_environment: Environment
+var sky_material: ProceduralSkyMaterial
+var sun_light: DirectionalLight3D
+
+func get_origin_latitude_deg() -> float:
+    return ORIGIN_LATITUDE_DEG
+
+func get_origin_longitude_deg() -> float:
+    return ORIGIN_LONGITUDE_DEG
+
+func local_to_geodetic(local_position: Vector3) -> Dictionary:
+    return EarthModelScript.local_enu_to_geodetic(
+        ORIGIN_LATITUDE_DEG,
+        ORIGIN_LONGITUDE_DEG,
+        local_position.x,
+        -local_position.z,
+        local_position.y
+    )
+
+## Deterministic procedural terrain height referenced to the WGS84 ellipsoid.
+## The fixed analytic island fields below are the terrain seed/model for this world.
+func h_terr(latitude_deg: float, longitude_deg: float) -> float:
+    var local_position: Vector3 = EarthModelScript.geodetic_to_local_enu(
+        ORIGIN_LATITUDE_DEG,
+        ORIGIN_LONGITUDE_DEG,
+        latitude_deg,
+        longitude_deg,
+        0.0
+    )
+    return _height(local_position.x, -local_position.z)
 
 func build_world() -> void:
     _build_ocean()
@@ -215,25 +249,53 @@ func _building(pos: Vector3, size: Vector3, color: Color) -> void:
     add_child(node)
 
 func _build_sky() -> void:
-    var environment := WorldEnvironment.new()
-    var env := Environment.new()
-    env.background_mode = Environment.BG_SKY
+    var environment_node := WorldEnvironment.new()
+    sky_environment = Environment.new()
+    sky_environment.background_mode = Environment.BG_SKY
     var sky := Sky.new()
-    var sky_mat := ProceduralSkyMaterial.new()
-    sky_mat.sky_top_color = Color(0.12, 0.35, 0.67)
-    sky_mat.sky_horizon_color = Color(0.62, 0.78, 0.9)
-    sky_mat.ground_bottom_color = Color(0.10, 0.17, 0.16)
-    sky_mat.ground_horizon_color = Color(0.55, 0.62, 0.60)
-    sky.sky_material = sky_mat
-    env.sky = sky
-    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color(0.62, 0.70, 0.78)
-    env.ambient_light_energy = 0.7
-    environment.environment = env
-    add_child(environment)
+    sky_material = ProceduralSkyMaterial.new()
+    sky_material.sky_top_color = Color(0.12, 0.35, 0.67)
+    sky_material.sky_horizon_color = Color(0.62, 0.78, 0.9)
+    sky_material.ground_bottom_color = Color(0.10, 0.17, 0.16)
+    sky_material.ground_horizon_color = Color(0.55, 0.62, 0.60)
+    sky.sky_material = sky_material
+    sky_environment.sky = sky
+    sky_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    sky_environment.ambient_light_color = Color(0.62, 0.70, 0.78)
+    sky_environment.ambient_light_energy = 0.7
+    environment_node.environment = sky_environment
+    add_child(environment_node)
 
-    var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-48, -35, 0)
-    sun.light_energy = 1.15
-    sun.shadow_enabled = false
-    add_child(sun)
+    sun_light = DirectionalLight3D.new()
+    sun_light.light_energy = 1.15
+    sun_light.shadow_enabled = false
+    add_child(sun_light)
+    update_solar_environment({"elevation_deg": 35.0, "azimuth_deg": 180.0})
+
+func update_solar_environment(solar_state: Dictionary) -> void:
+    if sky_environment == null or sky_material == null or sun_light == null:
+        return
+
+    var elevation_deg: float = float(solar_state.get("elevation_deg", -90.0))
+    var azimuth_rad: float = deg_to_rad(float(solar_state.get("azimuth_deg", 180.0)))
+    var elevation_rad: float = deg_to_rad(elevation_deg)
+    var horizontal: float = cos(elevation_rad)
+    var sun_direction := Vector3(
+        horizontal * sin(azimuth_rad),
+        sin(elevation_rad),
+        -horizontal * cos(azimuth_rad)
+    ).normalized()
+    var light_up := Vector3.FORWARD if absf(sun_direction.dot(Vector3.DOWN)) > 0.98 else Vector3.UP
+    sun_light.look_at(-sun_direction, light_up)
+
+    var daylight: float = smoothstep(-8.0, 8.0, elevation_deg)
+    var twilight: float = smoothstep(-18.0, -2.0, elevation_deg)
+    sun_light.light_energy = lerpf(0.015, 1.35, daylight)
+    sun_light.light_color = Color(1.0, 0.69, 0.43).lerp(Color(1.0, 0.97, 0.88), smoothstep(-3.0, 25.0, elevation_deg))
+
+    sky_material.sky_top_color = Color(0.006, 0.012, 0.035).lerp(Color(0.12, 0.35, 0.67), twilight)
+    sky_material.sky_horizon_color = Color(0.018, 0.025, 0.07).lerp(Color(0.62, 0.78, 0.9), twilight)
+    sky_material.ground_bottom_color = Color(0.008, 0.012, 0.02).lerp(Color(0.10, 0.17, 0.16), twilight)
+    sky_material.ground_horizon_color = Color(0.02, 0.025, 0.045).lerp(Color(0.55, 0.62, 0.60), twilight)
+    sky_environment.ambient_light_energy = lerpf(0.035, 0.7, daylight)
+    sky_environment.ambient_light_color = Color(0.12, 0.16, 0.28).lerp(Color(0.62, 0.70, 0.78), twilight)
