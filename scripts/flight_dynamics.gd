@@ -103,7 +103,10 @@ static func calculate(
     var flap_drag: float = spec.flap_drag_increment * flap_ratio * flap_ratio
     var brake_drag: float = spec.airbrake_drag_increment if airbrake else 0.0
     var flat_plate_cd: float = cn90 * sin(alpha) * sin(alpha)
-    var cd: float = maxf(0.012, spec.cd0 + induced_drag + wave_drag + stall_drag + gear_drag + flap_drag + brake_drag)
+    var overspeed_limit: float = maxf(spec.max_speed_ms, spec.stall_speed_ms * 1.5)
+    var overspeed_ratio: float = maxf(speed / maxf(overspeed_limit, 1.0) - 1.0, 0.0)
+    var overspeed_drag: float = minf(2.5, 6.0 * overspeed_ratio * overspeed_ratio)
+    var cd: float = maxf(0.012, spec.cd0 + induced_drag + wave_drag + stall_drag + gear_drag + flap_drag + brake_drag + overspeed_drag)
     var cy: float = spec.cy_beta * beta + spec.cy_p * p_hat + spec.cy_r * r_hat + spec.cy_da * da + spec.cy_dr * dr
 
     # Wind-axis -> body-axis rotation from section 3.7.
@@ -171,7 +174,8 @@ static func calculate(
             thrust_command = minf(thrust_command, prop_efficiency * shaft_power / maxf(speed, 9.0))
         var torque_coefficient: float = cp / TAU
         prop_torque = density * revolutions_per_second * revolutions_per_second * pow(diameter, 5.0) * torque_coefficient * propeller_count * propeller_power_fraction
-    var engine_tau: float = 0.65 if spec.engine_type == "jet" else 1.8
+    var default_spool_time: float = 0.65 if spec.engine_type == "jet" else 1.8
+    var engine_tau: float = maxf(spec.engine_spool_time_s, 0.15) if spec.engine_spool_time_s > 0.0 else default_spool_time
     var engine_thrust: float = engine_thrust_previous + (thrust_command - engine_thrust_previous) * (1.0 - exp(-maxf(dt, 0.0) / engine_tau))
     var thrust_force_body := Vector3(engine_thrust, 0.0, 0.0)
     var total_force_body: Vector3 = force_body + thrust_force_body

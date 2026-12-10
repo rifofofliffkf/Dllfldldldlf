@@ -337,77 +337,287 @@ func _update_terrain_warning(current_agl_m: float) -> void:
             return
 
 func _build_visual() -> void:
+    if spec == null:
+        return
+    var livery: Dictionary = _get_livery()
+    var base_color: Color = livery["base"]
+    var accent_color: Color = livery["accent"]
+    var stripe_color: Color = livery["stripe"]
+    var pattern_id: int = int(livery["pattern"])
+
     var body_mat := StandardMaterial3D.new()
-    body_mat.albedo_color = Color(0.86, 0.89, 0.92)
-    body_mat.metallic = 0.18
+    body_mat.albedo_texture = _make_livery_texture(base_color, accent_color, stripe_color, pattern_id)
+    body_mat.albedo_color = Color.WHITE
+    body_mat.metallic = 0.10
+    body_mat.roughness = 0.64
+    var wing_mat := StandardMaterial3D.new()
+    wing_mat.albedo_color = base_color
+    wing_mat.roughness = 0.68
     var accent_mat := StandardMaterial3D.new()
-    accent_mat.albedo_color = Color(0.95, 0.32, 0.12)
+    accent_mat.albedo_color = accent_color
+    var window_mat := StandardMaterial3D.new()
+    window_mat.albedo_color = Color(0.025, 0.055, 0.09)
+    window_mat.metallic = 0.25
+    window_mat.roughness = 0.22
+    var dark_mat := StandardMaterial3D.new()
+    dark_mat.albedo_color = Color(0.07, 0.08, 0.10)
+    dark_mat.metallic = 0.18
+    dark_mat.roughness = 0.46
+
+    var aircraft_name: String = spec.display_name.to_lower()
+    var is_glider: bool = spec.engine_type == "glider"
+    var is_turboprop: bool = spec.engine_type == "turboprop"
+    var is_business: bool = aircraft_name.contains("бизнес")
+    var is_regional: bool = aircraft_name.contains("региональный")
+    var is_bush: bool = aircraft_name.contains("буш")
+    var is_sport: bool = aircraft_name.contains("спортивный")
+    var is_light_jet: bool = aircraft_name.contains("лёгкий реактивный")
+
+    var scale_factor: float = clampf(pow(maxf(spec.mass_kg, 200.0) / 1000.0, 0.20), 0.84, 1.55)
+    var fuselage_length: float = clampf((6.0 + spec.mean_chord_m * 2.8) * scale_factor, 7.0, 18.0)
+    var fuselage_width: float = clampf((0.72 + sqrt(maxf(spec.mass_kg, 200.0) / 1000.0) * 0.13) * scale_factor, 0.72, 1.75)
+    var wing_span: float = clampf(spec.wing_span_m, 7.0, 28.0)
+    var wing_chord: float = clampf(spec.mean_chord_m * 1.30, 0.95, 3.2)
+    var wing_y: float = 0.30 if (is_glider or is_bush or is_turboprop or aircraft_name.contains("учеб")) else -0.08
+    var wing_root_z: float = -0.45
+    var sweep_angle_deg: float = 3.0
+    if is_sport:
+        sweep_angle_deg = 7.0
+    elif is_light_jet:
+        sweep_angle_deg = 25.0
+    elif is_business:
+        sweep_angle_deg = 31.0
+    elif is_regional:
+        sweep_angle_deg = 17.0
+    elif is_glider:
+        sweep_angle_deg = 1.0
 
     var fuselage := MeshInstance3D.new()
-    var fuselage_mesh := BoxMesh.new()
-    fuselage_mesh.size = Vector3(1.25, 1.15, 7.2)
+    var fuselage_mesh := CapsuleMesh.new()
+    fuselage_mesh.radius = fuselage_width * 0.5
+    fuselage_mesh.height = fuselage_length
+    fuselage_mesh.radial_segments = 12
+    fuselage_mesh.rings = 6
     fuselage.mesh = fuselage_mesh
+    fuselage.rotation.x = PI / 2.0
     fuselage.material_override = body_mat
     add_child(fuselage)
 
     var nose := MeshInstance3D.new()
     var nose_mesh := CylinderMesh.new()
-    nose_mesh.top_radius = 0.08
-    nose_mesh.bottom_radius = 0.58
-    nose_mesh.height = 1.3
-    nose_mesh.radial_segments = 8
+    nose_mesh.top_radius = fuselage_width * 0.43
+    nose_mesh.bottom_radius = 0.035
+    nose_mesh.height = clampf(fuselage_length * 0.30, 1.5, 4.5)
+    nose_mesh.radial_segments = 12
     nose.mesh = nose_mesh
-    nose.position = Vector3(0, 0, -4.0)
+    nose.position = Vector3(0.0, 0.0, -fuselage_length * 0.40)
     nose.rotation.x = PI / 2.0
     nose.material_override = accent_mat
     add_child(nose)
 
-    var wing := MeshInstance3D.new()
-    var wing_mesh := BoxMesh.new()
-    wing_mesh.size = Vector3(12.5, 0.22, 1.65)
-    wing.mesh = wing_mesh
-    wing.position = Vector3(0, 0.05, -0.5)
-    wing.material_override = accent_mat
-    add_child(wing)
+    var half_span: float = wing_span * 0.5
+    var sweep_offset: float = tan(deg_to_rad(sweep_angle_deg)) * half_span
+    for side in [-1.0, 1.0]:
+        var wing := MeshInstance3D.new()
+        var wing_mesh := BoxMesh.new()
+        wing_mesh.size = Vector3(half_span + 0.16, 0.18 if not is_glider else 0.12, wing_chord)
+        wing.mesh = wing_mesh
+        wing.position = Vector3(side * half_span * 0.5, wing_y, wing_root_z + sweep_offset * 0.5)
+        wing.rotation.y = deg_to_rad(-side * sweep_angle_deg)
+        wing.material_override = wing_mat
+        add_child(wing)
 
-    var tail_wing := MeshInstance3D.new()
+    var tail_span: float = wing_span * (0.42 if is_glider else 0.34)
+    var tail_chord: float = clampf(wing_chord * 0.42, 0.42, 1.35)
+    var tail_y: float = 0.92 if (is_business or is_glider) else 0.34
+    var tail := MeshInstance3D.new()
     var tail_mesh := BoxMesh.new()
-    tail_mesh.size = Vector3(4.0, 0.18, 0.85)
-    tail_wing.mesh = tail_mesh
-    tail_wing.position = Vector3(0, 0.4, 2.85)
-    tail_wing.material_override = body_mat
-    add_child(tail_wing)
-
+    tail_mesh.size = Vector3(tail_span, 0.14, tail_chord)
+    tail.mesh = tail_mesh
+    tail.position = Vector3(0.0, tail_y, fuselage_length * 0.36)
+    tail.material_override = wing_mat
+    add_child(tail)
     var fin := MeshInstance3D.new()
     var fin_mesh := BoxMesh.new()
-    fin_mesh.size = Vector3(0.18, 1.5, 1.3)
+    var fin_height: float = 1.65 * scale_factor
+    fin_mesh.size = Vector3(0.18, fin_height, tail_chord * 1.15)
     fin.mesh = fin_mesh
-    fin.position = Vector3(0, 0.95, 2.8)
+    fin.position = Vector3(0.0, tail_y + fin_height * 0.48, fuselage_length * 0.35)
     fin.material_override = accent_mat
     add_child(fin)
 
+    if is_business or is_regional:
+        var window_count: int = 8 if is_regional else 6
+        for side in [-1.0, 1.0]:
+            for index in range(window_count):
+                var window := MeshInstance3D.new()
+                var window_mesh := SphereMesh.new()
+                window_mesh.radius = 0.095 if is_regional else 0.085
+                window_mesh.height = 0.10
+                window.mesh = window_mesh
+                var window_z: float = lerpf(-fuselage_length * 0.22, fuselage_length * 0.19, float(index) / float(maxi(window_count - 1, 1)))
+                window.position = Vector3(side * fuselage_width * 0.46, 0.16, window_z)
+                window.material_override = window_mat
+                add_child(window)
+
+    if is_turboprop:
+        for side in [-1.0, 1.0]:
+            _add_engine_nacelle(side * wing_span * 0.235, wing_y - 0.28, wing_root_z + 0.12, 0.42, 1.45, dark_mat, true, accent_mat)
+    elif is_business:
+        for side in [-1.0, 1.0]:
+            _add_engine_nacelle(side * fuselage_width * 0.68, -0.05, fuselage_length * 0.28, 0.38, 1.55, dark_mat, false, accent_mat)
+    elif is_regional:
+        for side in [-1.0, 1.0]:
+            _add_engine_nacelle(side * wing_span * 0.22, wing_y - 0.34, wing_root_z + 0.58, 0.60, 2.10, dark_mat, false, accent_mat)
+    elif is_light_jet:
+        _add_engine_nacelle(0.0, 0.0, fuselage_length * 0.36, 0.38, 1.35, dark_mat, false, accent_mat)
+    elif not is_glider:
+        var propeller_radius: float = clampf(spec.propeller_diameter_m * 0.46, 0.55, 1.35)
+        _add_propeller(0.0, 0.0, -fuselage_length * 0.52, propeller_radius, accent_mat)
+
     if gear_deployed:
-        for x in [-2.2, 2.2]:
+        var gear_track: float = minf(wing_span * 0.19, 3.7)
+        var wheel_radius: float = 0.48 if is_bush else clampf(0.25 + scale_factor * 0.045, 0.27, 0.38)
+        var wheel_y: float = -fuselage_width * 0.82
+        var wheel_z: float = fuselage_length * 0.17
+        for side in [-1.0, 1.0]:
             var wheel := MeshInstance3D.new()
             var wheel_mesh := CylinderMesh.new()
-            wheel_mesh.top_radius = 0.33
-            wheel_mesh.bottom_radius = 0.33
+            wheel_mesh.top_radius = wheel_radius
+            wheel_mesh.bottom_radius = wheel_radius
             wheel_mesh.height = 0.18
             wheel.mesh = wheel_mesh
-            wheel.position = Vector3(x, -0.95, 0.3)
+            wheel.position = Vector3(side * gear_track * 0.5, wheel_y, wheel_z)
             wheel.rotation.z = PI / 2.0
-            var wheel_mat := StandardMaterial3D.new()
-            wheel_mat.albedo_color = Color(0.06, 0.06, 0.07)
-            wheel.material_override = wheel_mat
+            wheel.material_override = dark_mat
             add_child(wheel)
-
         var nose_wheel := MeshInstance3D.new()
         var nose_gear_mesh := CylinderMesh.new()
-        nose_gear_mesh.top_radius = 0.26
-        nose_gear_mesh.bottom_radius = 0.26
+        nose_gear_mesh.top_radius = wheel_radius * 0.78
+        nose_gear_mesh.bottom_radius = wheel_radius * 0.78
         nose_gear_mesh.height = 0.16
         nose_wheel.mesh = nose_gear_mesh
-        nose_wheel.position = Vector3(0.0, -1.02, -2.75)
+        nose_wheel.position = Vector3(0.0, wheel_y - 0.02, -fuselage_length * 0.34)
         nose_wheel.rotation.z = PI / 2.0
-        nose_wheel.material_override = accent_mat
+        nose_wheel.material_override = dark_mat
         add_child(nose_wheel)
+
+    _add_navigation_light(Vector3(-wing_span * 0.5, wing_y, wing_root_z + sweep_offset), Color(1.0, 0.08, 0.04))
+    _add_navigation_light(Vector3(wing_span * 0.5, wing_y, wing_root_z + sweep_offset), Color(0.05, 1.0, 0.24))
+    _add_navigation_light(Vector3(0.0, fin_height + tail_y, fuselage_length * 0.38), Color(0.92, 0.95, 1.0))
+
+func _get_livery() -> Dictionary:
+    var aircraft_name: String = spec.display_name.to_lower()
+    if aircraft_name.contains("учеб"):
+        return {"base": Color(0.88, 0.88, 0.80), "accent": Color(0.92, 0.28, 0.07), "stripe": Color(0.05, 0.13, 0.24), "pattern": 0}
+    if aircraft_name.contains("спортивный"):
+        return {"base": Color(0.94, 0.94, 0.91), "accent": Color(0.82, 0.05, 0.08), "stripe": Color(0.04, 0.10, 0.25), "pattern": 1}
+    if aircraft_name.contains("реактивный"):
+        return {"base": Color(0.34, 0.40, 0.48), "accent": Color(0.98, 0.42, 0.12), "stripe": Color(0.05, 0.76, 0.88), "pattern": 2}
+    if aircraft_name.contains("турбовинтовой"):
+        return {"base": Color(0.78, 0.83, 0.84), "accent": Color(0.95, 0.66, 0.12), "stripe": Color(0.10, 0.22, 0.38), "pattern": 3}
+    if aircraft_name.contains("буш"):
+        return {"base": Color(0.32, 0.43, 0.25), "accent": Color(0.94, 0.78, 0.18), "stripe": Color(0.09, 0.16, 0.10), "pattern": 4}
+    if aircraft_name.contains("планёр"):
+        return {"base": Color(0.93, 0.95, 0.97), "accent": Color(0.10, 0.34, 0.78), "stripe": Color(0.10, 0.72, 0.88), "pattern": 5}
+    if aircraft_name.contains("бизнес"):
+        return {"base": Color(0.88, 0.90, 0.93), "accent": Color(0.04, 0.13, 0.28), "stripe": Color(0.76, 0.56, 0.18), "pattern": 6}
+    if aircraft_name.contains("региональный"):
+        return {"base": Color(0.92, 0.95, 0.93), "accent": Color(0.02, 0.43, 0.43), "stripe": Color(0.06, 0.14, 0.23), "pattern": 7}
+    return {"base": Color(0.85, 0.88, 0.92), "accent": Color(0.9, 0.3, 0.12), "stripe": Color(0.08, 0.12, 0.2), "pattern": 0}
+
+func _make_livery_texture(base: Color, accent: Color, stripe: Color, pattern: int) -> Texture2D:
+    var image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+    for y in range(128):
+        for x in range(128):
+            var pixel_color: Color = base
+            if pattern == 0:
+                if y >= 18 and y <= 28:
+                    pixel_color = accent
+                elif y >= 78 and y <= 84:
+                    pixel_color = stripe
+            elif pattern == 1:
+                if x >= 16 and x <= 29:
+                    pixel_color = accent
+                elif y >= 88 and y <= 96:
+                    pixel_color = stripe
+            elif pattern == 2:
+                if posmod(x + y * 2, 58) < 8:
+                    pixel_color = stripe
+                elif y >= 98:
+                    pixel_color = accent
+            elif pattern == 3:
+                if y >= 26 and y <= 40:
+                    pixel_color = stripe
+                elif x >= 92 and y >= 64:
+                    pixel_color = accent
+            elif pattern == 4:
+                if x <= 18 or x >= 110:
+                    pixel_color = stripe
+                elif y >= 58 and y <= 74:
+                    pixel_color = accent
+            elif pattern == 5:
+                if y >= 18 and y <= 25:
+                    pixel_color = stripe
+                elif x >= 54 and x <= 67:
+                    pixel_color = accent
+            elif pattern == 6:
+                if y >= 22 and y <= 30:
+                    pixel_color = stripe
+                elif x >= 102:
+                    pixel_color = accent
+            else:
+                if y >= 30 and y <= 45:
+                    pixel_color = accent
+                elif posmod(x + y, 64) < 5:
+                    pixel_color = stripe
+            image.set_pixel(x, y, pixel_color)
+    return ImageTexture.create_from_image(image)
+
+func _add_engine_nacelle(x: float, y: float, z: float, radius: float, length: float, material: Material, with_propeller: bool, prop_material: Material) -> void:
+    var nacelle := MeshInstance3D.new()
+    var nacelle_mesh := CylinderMesh.new()
+    nacelle_mesh.top_radius = radius * 0.90
+    nacelle_mesh.bottom_radius = radius
+    nacelle_mesh.height = length
+    nacelle_mesh.radial_segments = 14
+    nacelle.mesh = nacelle_mesh
+    nacelle.position = Vector3(x, y, z)
+    nacelle.rotation.x = PI / 2.0
+    nacelle.material_override = material
+    add_child(nacelle)
+    if with_propeller:
+        _add_propeller(x, y, z - length * 0.55, radius * 2.2, prop_material)
+
+func _add_propeller(x: float, y: float, z: float, radius: float, material: Material) -> void:
+    for blade_angle in [25.0, 115.0]:
+        var blade := MeshInstance3D.new()
+        var blade_mesh := BoxMesh.new()
+        blade_mesh.size = Vector3(0.14, radius * 2.0, 0.10)
+        blade.mesh = blade_mesh
+        blade.position = Vector3(x, y, z)
+        blade.rotation.z = deg_to_rad(blade_angle)
+        blade.material_override = material
+        add_child(blade)
+    var hub := MeshInstance3D.new()
+    var hub_mesh := SphereMesh.new()
+    hub_mesh.radius = 0.16
+    hub_mesh.height = 0.30
+    hub.mesh = hub_mesh
+    hub.position = Vector3(x, y, z - 0.06)
+    hub.material_override = material
+    add_child(hub)
+
+func _add_navigation_light(position: Vector3, color: Color) -> void:
+    var light_mesh := MeshInstance3D.new()
+    var sphere := SphereMesh.new()
+    sphere.radius = 0.095
+    sphere.height = 0.19
+    light_mesh.mesh = sphere
+    light_mesh.position = position
+    var light_material := StandardMaterial3D.new()
+    light_material.albedo_color = color
+    light_material.emission_enabled = true
+    light_material.emission = color * 2.0
+    light_mesh.material_override = light_material
+    add_child(light_mesh)

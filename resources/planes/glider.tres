@@ -11,6 +11,7 @@ fuel_capacity_kg = 0.0
 engine_type = "glider"
 max_thrust_n = 0.0
 max_power_w = 0.0
+engine_spool_time_s = 0.0
 propeller_diameter_m = 0.0
 wing_area_m2 = 16.0
 wing_span_m = 16.0

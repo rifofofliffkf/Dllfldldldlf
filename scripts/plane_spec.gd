@@ -7,6 +7,7 @@ class_name PlaneSpec
 @export var fuel_capacity_kg: float = 170.0
 @export var max_thrust_n: float = 3300.0
 @export var max_power_w: float = 134000.0
+@export var engine_spool_time_s: float = 1.8
 @export var engine_type: String = "prop" # prop, turboprop, jet, glider
 @export var propeller_diameter_m: float = 1.9
 @export var propeller_rpm: float = 2700.0

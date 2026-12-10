@@ -9,7 +9,7 @@ const FlightDynamics = preload("res://scripts/flight_dynamics.gd")
 const PlaneSpecScript = preload("res://scripts/plane_spec.gd")
 const Magnetic = preload("res://scripts/magnetic_model.gd")
 const LandingGear = preload("res://scripts/landing_gear_model.gd")
-const Performance = preload("res://scripts/performance_model.gd")
+const PerformanceMath = preload("res://scripts/performance_model.gd")
 
 var failures: int = 0
 
@@ -209,14 +209,14 @@ func _test_radio_navigation() -> void:
 
 
 func _test_performance_equations() -> void:
-    var stall: float = Performance.stall_speed_ms(1000.0, 1.225, 16.0, 1.6)
+    var stall: float = PerformanceMath.stall_speed_ms(1000.0, 1.225, 16.0, 1.6)
     _expect(absf(stall - 25.01) < 0.1, "Stall speed equation mismatch")
-    var stall_at_two_g: float = Performance.stall_speed_ms(1000.0, 1.225, 16.0, 1.6, 2.0)
+    var stall_at_two_g: float = PerformanceMath.stall_speed_ms(1000.0, 1.225, 16.0, 1.6, 2.0)
     _expect(absf(stall_at_two_g / stall - sqrt(2.0)) < 1.0e-6, "Stall speed must scale with square root of load factor")
-    _expect(absf(Performance.coordinated_turn_load_factor(60.0) - 2.0) < 1.0e-6, "60-degree bank load factor mismatch")
-    _expect(Performance.coordinated_turn_rate_rad_s(9.80665, 100.0, 30.0) > 0.0, "Coordinated turn rate must be positive")
-    _expect(absf(Performance.coordinated_turn_radius_m(100.0, 9.80665, 60.0) - 588.68) < 1.0, "Coordinated turn radius mismatch")
-    _expect(absf(Performance.maximum_lift_to_drag(0.03, 0.05) - 12.9099) < 0.01, "Maximum L/D equation mismatch")
-    _expect(Performance.best_glide_speed_ms(1000.0, 1.225, 16.0, 0.03, 0.05) > stall, "Best glide speed should be above stall speed")
-    _expect(Performance.breguet_jet_range_m(10000.0, 8000.0, 120.0, 15.0, 1.7e-5) > 0.0, "Jet Breguet range must be positive")
-    _expect(Performance.breguet_prop_range_m(10000.0, 8000.0, 0.82, 14.0, 4.6e-8) > 0.0, "Prop Breguet range must be positive")
+    _expect(absf(PerformanceMath.coordinated_turn_load_factor(60.0) - 2.0) < 1.0e-6, "60-degree bank load factor mismatch")
+    _expect(PerformanceMath.coordinated_turn_rate_rad_s(9.80665, 100.0, 30.0) > 0.0, "Coordinated turn rate must be positive")
+    _expect(absf(PerformanceMath.coordinated_turn_radius_m(100.0, 9.80665, 60.0) - 588.68) < 1.0, "Coordinated turn radius mismatch")
+    _expect(absf(PerformanceMath.maximum_lift_to_drag(0.03, 0.05) - 12.9099) < 0.01, "Maximum L/D equation mismatch")
+    _expect(PerformanceMath.best_glide_speed_ms(1000.0, 1.225, 16.0, 0.03, 0.05) > stall, "Best glide speed should be above stall speed")
+    _expect(PerformanceMath.breguet_jet_range_m(10000.0, 8000.0, 120.0, 15.0, 1.7e-5) > 0.0, "Jet Breguet range must be positive")
+    _expect(PerformanceMath.breguet_prop_range_m(10000.0, 8000.0, 0.82, 14.0, 4.6e-8) > 0.0, "Prop Breguet range must be positive")

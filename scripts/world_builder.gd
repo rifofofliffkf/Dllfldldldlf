@@ -12,6 +12,7 @@ const SMALL_RUNWAY_Y := 47.0
 var sky_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var sun_light: DirectionalLight3D
+var moon_light: DirectionalLight3D
 var terrain_noise := FastNoiseLite.new()
 
 func _init() -> void:
@@ -125,11 +126,11 @@ func _build_ocean() -> void:
     var mesh := PlaneMesh.new()
     mesh.size = Vector2(24000, 24000)
     ocean.mesh = mesh
-    ocean.position.y = -3.0
+    ocean.position.y = 0.0
     var mat := StandardMaterial3D.new()
     mat.albedo_color = Color(0.055, 0.30, 0.48)
-    mat.roughness = 0.28
-    mat.metallic = 0.08
+    mat.roughness = 0.22
+    mat.metallic = 0.10
     ocean.material_override = mat
     add_child(ocean)
 
@@ -195,12 +196,8 @@ func _build_island() -> void:
             var p10 := Vector3(x0 + step, _height(x0 + step, z0), z0)
             var p01 := Vector3(x0, _height(x0, z0 + step), z0 + step)
             var p11 := Vector3(x0 + step, _height(x0 + step, z0 + step), z0 + step)
-            _add_vertex(st, p00)
-            _add_vertex(st, p01)
-            _add_vertex(st, p10)
-            _add_vertex(st, p10)
-            _add_vertex(st, p01)
-            _add_vertex(st, p11)
+            _add_land_triangle(st, p00, p01, p10)
+            _add_land_triangle(st, p10, p01, p11)
     st.generate_normals()
     var terrain_mesh := st.commit()
     var terrain := MeshInstance3D.new()
@@ -223,6 +220,39 @@ func _build_island() -> void:
     collision.shape = terrain_mesh.create_trimesh_shape()
     body.add_child(collision)
     add_child(body)
+
+## Clip terrain at mean sea level so the seabed cannot intersect the ocean plane.
+func _add_land_triangle(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+    var polygon: Array[Vector3] = [a, b, c]
+    var clipped: Array[Vector3] = []
+    for index in range(3):
+        var current: Vector3 = polygon[index]
+        var previous: Vector3 = polygon[(index + 2) % 3]
+        var current_above: bool = current.y >= 0.0
+        var previous_above: bool = previous.y >= 0.0
+        if current_above:
+            if not previous_above:
+                clipped.append(_sea_intersection(previous, current))
+            if current.y < 0.04:
+                current.y = 0.04
+            clipped.append(current)
+        elif previous_above:
+            clipped.append(_sea_intersection(previous, current))
+    if clipped.size() < 3:
+        return
+    for index in range(1, clipped.size() - 1):
+        _add_vertex(st, clipped[0])
+        _add_vertex(st, clipped[index])
+        _add_vertex(st, clipped[index + 1])
+
+func _sea_intersection(a: Vector3, b: Vector3) -> Vector3:
+    var denominator: float = b.y - a.y
+    var weight: float = 0.0
+    if absf(denominator) > 0.000001:
+        weight = clampf(-a.y / denominator, 0.0, 1.0)
+    var point: Vector3 = a.lerp(b, weight)
+    point.y = 0.04
+    return point
 
 func _add_vertex(st: SurfaceTool, point: Vector3) -> void:
     st.set_color(_terrain_color(point.y))
@@ -341,15 +371,23 @@ func _build_sky() -> void:
     add_child(environment_node)
 
     sun_light = DirectionalLight3D.new()
+    sun_light.name = "SunLight"
     sun_light.light_energy = 1.15
     sun_light.shadow_enabled = false
     add_child(sun_light)
+
+    moon_light = DirectionalLight3D.new()
+    moon_light.name = "MoonFill"
+    moon_light.rotation_degrees = Vector3(-52.0, 25.0, 0.0)
+    moon_light.light_color = Color(0.42, 0.54, 0.82)
+    moon_light.light_energy = 0.12
+    moon_light.shadow_enabled = false
+    add_child(moon_light)
     update_solar_environment({"elevation_deg": 35.0, "azimuth_deg": 180.0})
 
 func update_solar_environment(solar_state: Dictionary) -> void:
     if sky_environment == null or sky_material == null or sun_light == null:
         return
-
     var elevation_deg: float = float(solar_state.get("elevation_deg", -90.0))
     var azimuth_rad: float = deg_to_rad(float(solar_state.get("azimuth_deg", 180.0)))
     var elevation_rad: float = deg_to_rad(elevation_deg)
@@ -364,12 +402,17 @@ func update_solar_environment(solar_state: Dictionary) -> void:
 
     var daylight: float = smoothstep(-8.0, 8.0, elevation_deg)
     var twilight: float = smoothstep(-18.0, -2.0, elevation_deg)
-    sun_light.light_energy = lerpf(0.015, 1.35, daylight)
-    sun_light.light_color = Color(1.0, 0.69, 0.43).lerp(Color(1.0, 0.97, 0.88), smoothstep(-3.0, 25.0, elevation_deg))
+    sun_light.light_energy = lerpf(0.025, 1.35, daylight)
+    sun_light.light_color = Color(0.38, 0.48, 0.72).lerp(
+        Color(1.0, 0.97, 0.88),
+        smoothstep(-3.0, 25.0, elevation_deg)
+    )
+    if moon_light != null:
+        moon_light.light_energy = 0.12 * (1.0 - daylight)
 
-    sky_material.sky_top_color = Color(0.006, 0.012, 0.035).lerp(Color(0.12, 0.35, 0.67), twilight)
-    sky_material.sky_horizon_color = Color(0.018, 0.025, 0.07).lerp(Color(0.62, 0.78, 0.9), twilight)
-    sky_material.ground_bottom_color = Color(0.008, 0.012, 0.02).lerp(Color(0.10, 0.17, 0.16), twilight)
-    sky_material.ground_horizon_color = Color(0.02, 0.025, 0.045).lerp(Color(0.55, 0.62, 0.60), twilight)
-    sky_environment.ambient_light_energy = lerpf(0.035, 0.7, daylight)
-    sky_environment.ambient_light_color = Color(0.12, 0.16, 0.28).lerp(Color(0.62, 0.70, 0.78), twilight)
+    sky_material.sky_top_color = Color(0.015, 0.028, 0.075).lerp(Color(0.12, 0.35, 0.67), twilight)
+    sky_material.sky_horizon_color = Color(0.035, 0.075, 0.15).lerp(Color(0.62, 0.78, 0.9), twilight)
+    sky_material.ground_bottom_color = Color(0.006, 0.012, 0.025).lerp(Color(0.10, 0.17, 0.16), twilight)
+    sky_material.ground_horizon_color = Color(0.015, 0.035, 0.07).lerp(Color(0.55, 0.62, 0.60), twilight)
+    sky_environment.ambient_light_energy = lerpf(0.16, 0.7, daylight)
+    sky_environment.ambient_light_color = Color(0.23, 0.31, 0.52).lerp(Color(0.62, 0.70, 0.78), twilight)
