@@ -527,118 +527,144 @@ func _get_livery() -> Dictionary:
         return {"base": Color(0.92, 0.95, 0.93), "accent": Color(0.02, 0.43, 0.43), "stripe": Color(0.06, 0.14, 0.23), "pattern": 7}
     return {"base": Color(0.85, 0.88, 0.92), "accent": Color(0.9, 0.3, 0.12), "stripe": Color(0.08, 0.12, 0.2), "pattern": 0}
 
+func _get_livery_texture_size(pattern: int, wing_surface: bool) -> Vector2i:
+    # Intentionally different aspect ratios/resolutions for each aircraft.
+    # Wing maps use a matching but independently sized canvas.
+    match pattern:
+        0: # Trainer: long narrow training bands.
+            return Vector2i(256, 96) if not wing_surface else Vector2i(256, 128)
+        1: # Aerobatic: tall canvas for large crossed chevrons.
+            return Vector2i(128, 256) if not wing_surface else Vector2i(192, 256)
+        2: # Light jet: broad high-speed swept markings.
+            return Vector2i(320, 128) if not wing_surface else Vector2i(320, 160)
+        3: # Turboprop: near-square service panels.
+            return Vector2i(192, 192) if not wing_surface else Vector2i(256, 160)
+        4: # Bush: tall camouflage pattern.
+            return Vector2i(160, 256) if not wing_surface else Vector2i(192, 256)
+        5: # Glider: very wide minimal pinstripes.
+            return Vector2i(384, 96) if not wing_surface else Vector2i(384, 128)
+        6: # Business jet: medium-wide premium pinstripes.
+            return Vector2i(256, 160) if not wing_surface else Vector2i(320, 160)
+        _: # Regional: wide sweeping airline livery.
+            return Vector2i(300, 120) if not wing_surface else Vector2i(300, 180)
+
 func _make_livery_texture(base: Color, accent: Color, stripe: Color, pattern: int, wing_surface: bool = false) -> Texture2D:
-    # Each aircraft gets its own image generated from its palette and pattern.
-    # Fuselage and wing maps are generated separately so the whole airframe
-    # carries a coherent, aircraft-specific livery instead of plain wings.
-    var image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-    for y in range(128):
-        for x in range(128):
-            var u: float = float(x) / 127.0
-            var v: float = float(y) / 127.0
+    # Every aircraft uses its own texture dimensions and graphic language.
+    # The image is generated at runtime, so no external texture files are needed.
+    var texture_size: Vector2i = _get_livery_texture_size(pattern, wing_surface)
+    var texture_width: int = texture_size.x
+    var texture_height: int = texture_size.y
+    var image := Image.create(texture_width, texture_height, false, Image.FORMAT_RGBA8)
+
+    for y in range(texture_height):
+        for x in range(texture_width):
+            var u: float = float(x) / float(maxi(texture_width - 1, 1))
+            var v: float = float(y) / float(maxi(texture_height - 1, 1))
             var pixel_color: Color = base
 
             if wing_surface:
                 match pattern:
-                    0: # Trainer: orange leading edge and navy diagonal bands.
-                        if v < 0.12 or v > 0.92:
+                    0: # Trainer: orange leading edge and two curved navy training bands.
+                        if v < 0.10 or v > 0.93:
                             pixel_color = accent
-                        elif absf(v - (0.35 + 0.30 * u)) < 0.035:
+                        elif absf(v - (0.28 + 0.13 * sin(u * TAU))) < 0.045:
                             pixel_color = stripe
-                        elif absf(v - (0.43 + 0.30 * u)) < 0.018:
+                        elif absf(v - (0.40 + 0.13 * sin(u * TAU))) < 0.022:
                             pixel_color = accent
-                    1: # Aerobatic: crossed red chevrons.
-                        if absf(v - (0.16 + 0.66 * u)) < 0.055:
+                    1: # Aerobatic: broad red V-chevron with a narrow navy echo.
+                        if absf(v - (0.14 + 0.72 * absf(u - 0.5))) < 0.065:
                             pixel_color = accent
-                        elif absf(v - (0.27 + 0.66 * u)) < 0.025:
+                        elif absf(v - (0.25 + 0.72 * absf(u - 0.5))) < 0.028:
                             pixel_color = stripe
-                        elif absf(v - (0.84 - 0.66 * u)) < 0.035:
-                            pixel_color = stripe
-                    2: # Jet: twin cyan swept stripes and orange tips.
-                        if u < 0.09 or u > 0.91:
+                    2: # Jet: swept cyan bands and sharply colored wingtips.
+                        if u < 0.075 or u > 0.925:
                             pixel_color = accent
-                        elif absf(v - (0.22 + 0.42 * u)) < 0.045:
+                        elif absf(v - (0.16 + 0.50 * u)) < 0.050:
                             pixel_color = stripe
-                        elif absf(v - (0.34 + 0.42 * u)) < 0.025:
+                        elif absf(v - (0.28 + 0.50 * u)) < 0.026:
                             pixel_color = accent
-                    3: # Turboprop: navy leading edge with amber panels.
-                        if v < 0.13:
+                    3: # Turboprop: blocky amber panels and dark leading edge.
+                        if v < 0.12:
                             pixel_color = stripe
-                        elif (u < 0.16 or u > 0.84) and v < 0.72:
+                        elif (u > 0.68 and v > 0.18 and v < 0.82) or (u < 0.18 and v > 0.42):
                             pixel_color = accent
-                        elif absf(v - 0.78) < 0.025:
+                        elif absf(v - 0.88) < 0.025:
                             pixel_color = stripe
-                    4: # Bush aircraft: high-visibility diagonal hazard bands.
+                    4: # Bush: repeated diagonal warning slashes with dark tips.
                         if u < 0.10 or u > 0.90:
                             pixel_color = stripe
-                        elif posmod(x + y * 2, 30) < 9:
+                        elif fposmod(u * 5.5 + v * 2.2, 1.0) < 0.25:
                             pixel_color = accent
-                    5: # Glider: clean blue center stripe and cyan edge line.
-                        if absf(v - 0.50) < 0.075:
+                    5: # Glider: one broad blue center stripe and a fine cyan line.
+                        if absf(v - 0.48) < 0.085:
                             pixel_color = accent
-                        elif absf(v - 0.62) < 0.025:
+                        elif absf(v - 0.62) < 0.020:
                             pixel_color = stripe
-                        elif u < 0.07 or u > 0.93:
+                        elif u < 0.045 or u > 0.955:
                             pixel_color = stripe
-                    6: # Business jet: restrained navy and gold pinstripes.
-                        if v < 0.10:
-                            pixel_color = stripe
-                        elif absf(v - 0.18) < 0.018:
+                    6: # Business jet: two thin gold swept pinstripes.
+                        if absf(v - (0.22 + 0.28 * u)) < 0.020:
                             pixel_color = accent
-                        elif u > 0.84 and v < 0.82:
+                        elif absf(v - (0.31 + 0.28 * u)) < 0.014:
                             pixel_color = stripe
-                    _: # Regional airliner: sweeping teal band and navy trailing edge.
-                        if absf(v - (0.28 + 0.38 * u)) < 0.075:
+                        elif u > 0.88 and v < 0.76:
+                            pixel_color = stripe
+                    _: # Regional: wide teal swoosh with a navy trailing edge.
+                        if absf(v - (0.20 + 0.46 * u + 0.04 * sin(u * PI))) < 0.095:
                             pixel_color = accent
-                        elif absf(v - (0.39 + 0.38 * u)) < 0.028:
+                        elif absf(v - (0.34 + 0.46 * u + 0.04 * sin(u * PI))) < 0.030:
                             pixel_color = stripe
-                        elif v > 0.88:
+                        elif v > 0.90:
                             pixel_color = stripe
             else:
-                # Fuselage-specific markings: broad stripes remain readable
-                # on the rounded body UVs and are different for all 8 aircraft.
-                if pattern == 0:
-                    if y >= 18 and y <= 28:
-                        pixel_color = accent
-                    elif y >= 78 and y <= 84:
-                        pixel_color = stripe
-                elif pattern == 1:
-                    if x >= 16 and x <= 29:
-                        pixel_color = accent
-                    elif y >= 88 and y <= 96:
-                        pixel_color = stripe
-                elif pattern == 2:
-                    if posmod(x + y * 2, 58) < 8:
-                        pixel_color = stripe
-                    elif y >= 98:
-                        pixel_color = accent
-                elif pattern == 3:
-                    if y >= 26 and y <= 40:
-                        pixel_color = stripe
-                    elif x >= 92 and y >= 64:
-                        pixel_color = accent
-                elif pattern == 4:
-                    if x <= 18 or x >= 110:
-                        pixel_color = stripe
-                    elif y >= 58 and y <= 74:
-                        pixel_color = accent
-                elif pattern == 5:
-                    if y >= 18 and y <= 25:
-                        pixel_color = stripe
-                    elif x >= 54 and x <= 67:
-                        pixel_color = accent
-                elif pattern == 6:
-                    if y >= 22 and y <= 30:
-                        pixel_color = stripe
-                    elif x >= 102:
-                        pixel_color = accent
-                else:
-                    if y >= 30 and y <= 45:
-                        pixel_color = accent
-                    elif posmod(x + y, 64) < 5:
-                        pixel_color = stripe
+                match pattern:
+                    0: # Trainer: two gently curved stripes around the fuselage.
+                        if absf(v - 0.25 - 0.025 * sin(u * TAU * 2.0)) < 0.055:
+                            pixel_color = accent
+                        elif absf(v - 0.72) < 0.025:
+                            pixel_color = stripe
+                    1: # Aerobatic: red arrowhead with a dark lower pinstripe.
+                        if absf(u - (0.22 + 0.58 * v)) < 0.055 and v < 0.80:
+                            pixel_color = accent
+                        elif absf(u - (0.31 + 0.58 * v)) < 0.025 and v < 0.80:
+                            pixel_color = stripe
+                    2: # Jet: several long diagonal speed streaks.
+                        if fposmod(u * 1.25 + v * 2.0, 0.72) < 0.055:
+                            pixel_color = stripe
+                        elif v > 0.88:
+                            pixel_color = accent
+                    3: # Turboprop: rectangular cabin and engine service panels.
+                        if u > 0.70 and v > 0.18 and v < 0.78:
+                            pixel_color = accent
+                        elif v < 0.16 or absf(u - 0.18) < 0.025:
+                            pixel_color = stripe
+                    4: # Bush: irregular two-tone camouflage islands.
+                        if sin(u * TAU * 5.0 + sin(v * TAU * 3.0)) * sin(v * TAU * 4.0 + u * TAU * 2.0) > 0.46:
+                            pixel_color = accent
+                        elif cos(u * TAU * 3.0 - v * TAU * 5.0) > 0.78:
+                            pixel_color = stripe
+                    5: # Glider: clean long centerline and narrow accent stripe.
+                        if absf(v - 0.48) < 0.085:
+                            pixel_color = accent
+                        elif absf(v - 0.61) < 0.020:
+                            pixel_color = stripe
+                    6: # Business jet: thin gold belt and dark belly band.
+                        if absf(v - 0.28) < 0.022:
+                            pixel_color = stripe
+                        elif absf(v - 0.36) < 0.014:
+                            pixel_color = accent
+                        elif v > 0.82:
+                            pixel_color = stripe
+                    _: # Regional: curved teal airline band and dark tail block.
+                        if absf(v - (0.28 + 0.12 * sin(u * PI))) < 0.075:
+                            pixel_color = accent
+                        elif absf(v - (0.39 + 0.12 * sin(u * PI))) < 0.030:
+                            pixel_color = stripe
+                        elif u > 0.88:
+                            pixel_color = stripe
 
             image.set_pixel(x, y, pixel_color)
+
     return ImageTexture.create_from_image(image)
 
 func _add_engine_nacelle(x: float, y: float, z: float, radius: float, length: float, material: Material, with_propeller: bool, prop_material: Material) -> void:
