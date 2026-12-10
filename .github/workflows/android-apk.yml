@@ -15,10 +15,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Configure Android export environment
+      - name: Install archive and font utilities
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends fontconfig
+          apt-get install -y --no-install-recommends fontconfig xz-utils
+      - name: Configure Android export environment
+        run: |
           mkdir -p /root/.config/godot
           cat > /root/.config/godot/editor_settings-4.7.tres <<'EOF'
           [gd_resource type="EditorSettings" format=3]
