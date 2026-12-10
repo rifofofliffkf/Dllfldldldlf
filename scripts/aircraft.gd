@@ -42,6 +42,9 @@ var _alpha_previous: float = 0.0
 var _engine_thrust_n: float = 0.0
 var propeller_rpm_actual: float = 0.0
 var radar_altitude_m: float = 0.0
+var pressure_altitude_m: float = 0.0
+var terrain_warning: bool = false
+var terrain_warning_seconds: float = -1.0
 var _elevator_actual: float = 0.0
 var _aileron_actual: float = 0.0
 var _rudder_actual: float = 0.0
@@ -99,7 +102,10 @@ func _physics_process(delta: float) -> void:
         latitude_deg = float(geo.get("latitude_deg", latitude_deg))
         longitude_deg = float(geo.get("longitude_deg", longitude_deg))
         height_m = float(geo.get("height_m", height_m))
-        if world_model.has_method("h_terr"):
+        if world_model.has_method("surface_properties"):
+            var surface_at_aircraft: Dictionary = world_model.call("surface_properties", latitude_deg, longitude_deg)
+            height_agl_m = maxf(0.0, height_m - float(surface_at_aircraft.get("height_m", height_m)))
+        elif world_model.has_method("h_terr"):
             height_agl_m = maxf(0.0, height_m - float(world_model.call("h_terr", latitude_deg, longitude_deg)))
 
     var weather := weather_model as WeatherModel
@@ -145,6 +151,7 @@ func _physics_process(delta: float) -> void:
     indicated_airspeed_ms = float(atmosphere["calibrated_airspeed_ms"])
     mach_number = float(atmosphere["mach"])
     density_altitude_m = float(atmosphere["density_altitude_m"])
+    pressure_altitude_m = float(atmosphere["pressure_altitude_m"])
 
     var angular_scene: Vector3 = global_basis.inverse() * angular_velocity
     var rates_body := Vector3(-angular_scene.z, angular_scene.x, -angular_scene.y)
@@ -223,6 +230,7 @@ func _physics_process(delta: float) -> void:
     var coriolis_world := Vector3(coriolis_ned.y, -coriolis_ned.z, -coriolis_ned.x)
     apply_central_force(coriolis_world * mass)
     _apply_landing_gear(dt)
+    _update_terrain_warning(height_agl_m)
 
     # Fuel burn follows engine type and power/thrust, and changes total aircraft mass.
     var fuel_flow: float = maxf(float(aero["fuel_flow_kg_s"]), 0.0)
@@ -298,6 +306,29 @@ func _apply_landing_gear(dt: float) -> void:
             gear_normal_force_n += float(contact["normal_force_n"])
             gear_surface_type = surface_type
 
+func _update_terrain_warning(current_agl_m: float) -> void:
+    terrain_warning = false
+    terrain_warning_seconds = -1.0
+    if world_model == null or not world_model.has_method("local_to_geodetic") or not world_model.has_method("surface_properties"):
+        return
+    var speed: float = linear_velocity.length()
+    if speed < 28.0 or current_agl_m < 40.0:
+        return
+    var warning_clearance: float = clampf(speed * 0.8, 35.0, 180.0)
+    for look_ahead_seconds in [2.0, 4.0, 6.0]:
+        var predicted_position: Vector3 = global_position + linear_velocity * look_ahead_seconds
+        var predicted_geo: Dictionary = world_model.call("local_to_geodetic", predicted_position)
+        var surface: Dictionary = world_model.call(
+            "surface_properties",
+            float(predicted_geo.get("latitude_deg", 32.0)),
+            float(predicted_geo.get("longitude_deg", -40.0))
+        )
+        var predicted_clearance: float = predicted_position.y - float(surface.get("height_m", 0.0))
+        if predicted_clearance < warning_clearance:
+            terrain_warning = true
+            terrain_warning_seconds = look_ahead_seconds
+            return
+
 func _build_visual() -> void:
     var body_mat := StandardMaterial3D.new()
     body_mat.albedo_color = Color(0.86, 0.89, 0.92)
@@ -364,11 +395,11 @@ func _build_visual() -> void:
             add_child(wheel)
 
         var nose_wheel := MeshInstance3D.new()
-        var nose_mesh := CylinderMesh.new()
-        nose_mesh.top_radius = 0.26
-        nose_mesh.bottom_radius = 0.26
-        nose_mesh.height = 0.16
-        nose_wheel.mesh = nose_mesh
+        var nose_gear_mesh := CylinderMesh.new()
+        nose_gear_mesh.top_radius = 0.26
+        nose_gear_mesh.bottom_radius = 0.26
+        nose_gear_mesh.height = 0.16
+        nose_wheel.mesh = nose_gear_mesh
         nose_wheel.position = Vector3(0.0, -1.02, -2.75)
         nose_wheel.rotation.z = PI / 2.0
         nose_wheel.material_override = accent_mat

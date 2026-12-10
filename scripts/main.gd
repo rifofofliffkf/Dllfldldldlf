@@ -548,7 +548,7 @@ func _crash_and_respawn(message: String) -> void:
 func _update_hud() -> void:
     var altitude: float = aircraft.radar_altitude_m
     speed_label.text = "IAS: %d · TAS: %d км/ч" % [int(aircraft.indicated_airspeed_ms * 3.6), int(aircraft.true_airspeed_ms * 3.6)]
-    altitude_label.text = "РАДИОВЫСОТА: %d м" % int(altitude)
+    altitude_label.text = "BARO: %d м · RA: %d м" % [int(aircraft.pressure_altitude_m), int(altitude)]
     vertical_label.text = "ВЕРТ. СКОРОСТЬ: %.1f м/с" % aircraft.linear_velocity.y
     heading_label.text = "КУРС MAG: %03d° · TRUE: %03d°" % [int(aircraft.magnetic_heading_deg), int(aircraft.true_heading_deg)]
     var airdata_label := hud_root.find_child("AirDataLabel", true, false) as Label
@@ -563,7 +563,14 @@ func _update_hud() -> void:
     throttle_label.text = "ГАЗ: %d%%" % int(aircraft.throttle * 100.0)
     var gear_text := "ВЫПУЩЕНЫ" if aircraft.gear_deployed else "УБРАНЫ"
     config_label.text = "ШАССИ: %s · ЗАКРЫЛКИ: %d" % [gear_text, aircraft.flaps]
-    warning_label.text = "СВАЛИВАНИЕ!" if aircraft.stalled else ("РЕЖИМ ТОРМОЗНЫХ ЩИТКОВ" if aircraft.airbrake else "")
+    if aircraft.terrain_warning:
+        warning_label.text = "EGPWS: РЕЛЬЕФ ЧЕРЕЗ %.0f с" % aircraft.terrain_warning_seconds
+    elif aircraft.stalled:
+        warning_label.text = "СВАЛИВАНИЕ!"
+    elif aircraft.airbrake:
+        warning_label.text = "РЕЖИМ ТОРМОЗНЫХ ЩИТКОВ"
+    else:
+        warning_label.text = ""
 
 func _update_camera(_delta: float) -> void:
     if aircraft == null:
