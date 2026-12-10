@@ -12,21 +12,22 @@ var airbrake: bool = false
 var wheel_brake: bool = false
 var stalled: bool = false
 var last_aoa_deg: float = 0.0
+var load_factor: float = 1.0
 
 const AIR_DENSITY := 1.225
 const GRAVITY := 9.81
-const INDUCED_DRAG_FACTOR := 0.045
-const HARD_OVERSPEED_FACTOR := 1.12
-const OVERSPEED_BRAKE_G := 12.0
+const LIFT_SLOPE := 4.8
+const INDUCED_DRAG_FACTOR := 0.055
+const OVERSPEED_BRAKE_G := 2.0
 
 func setup(plane_spec: PlaneSpec) -> void:
     spec = plane_spec
     mass = spec.mass_kg
-    linear_damp = 0.025
-    angular_damp = 0.8
+    linear_damp = 0.015
+    angular_damp = 1.35
     can_sleep = false
     var ground_material := PhysicsMaterial.new()
-    ground_material.friction = 0.02
+    ground_material.friction = 0.65
     ground_material.bounce = 0.0
     ground_material.rough = true
     physics_material_override = ground_material
@@ -50,27 +51,24 @@ func _physics_process(_delta: float) -> void:
     var aircraft_up := global_basis.y.normalized()
 
     stalled = false
-    if speed > 0.1:
+    load_factor = 1.0
+    if speed > 1.0:
         var velocity_direction := velocity / speed
-        var angle_denominator := maxf(0.15, forward.dot(velocity_direction))
-        var aoa := atan2(
-            forward.dot(Vector3.UP) - velocity_direction.dot(Vector3.UP),
-            angle_denominator
-        )
+        # Calculate angle of attack in aircraft-local coordinates.
+        # Forward travel is local -Z; upward airflow relative to the wing is negative local Y.
+        var local_velocity := global_basis.inverse() * velocity
+        var aoa := atan2(-local_velocity.y, maxf(0.1, -local_velocity.z))
         last_aoa_deg = rad_to_deg(aoa)
 
         var critical_aoa := deg_to_rad(spec.critical_aoa_deg)
-        var cl := clampf(0.28 + aoa * 3.4 + float(flaps) * 0.30, -0.65, 1.45)
-        stalled = speed > 8.0 and (
-            absf(aoa) > critical_aoa or speed < spec.stall_speed_ms * 0.78
-        )
+        var cl := clampf(0.20 + aoa * LIFT_SLOPE + float(flaps) * 0.32, -0.85, 1.65)
+        stalled = absf(aoa) > critical_aoa or speed < spec.stall_speed_ms * 0.78
 
         if absf(aoa) > critical_aoa:
-            var stall_severity := absf(aoa) - critical_aoa
-            cl *= clampf(1.0 - stall_severity * 2.0, 0.20, 1.0)
-
+            var excess_aoa := absf(aoa) - critical_aoa
+            cl *= clampf(1.0 - excess_aoa * 2.4, 0.12, 1.0)
         if speed < spec.stall_speed_ms:
-            cl *= clampf(speed / spec.stall_speed_ms, 0.0, 1.0)
+            cl *= clampf(speed / maxf(spec.stall_speed_ms, 1.0), 0.0, 1.0)
 
         var dynamic_pressure := 0.5 * AIR_DENSITY * speed * speed
         var lift_force := dynamic_pressure * spec.wing_area_m2 * cl
@@ -78,40 +76,42 @@ func _physics_process(_delta: float) -> void:
         var negative_limit := mass * GRAVITY * spec.max_negative_g
         lift_force = clampf(lift_force, -negative_limit, positive_limit)
 
-        # Lift must be perpendicular to airflow. Applying it along the aircraft's
-        # raw up vector lets a steeply pitched aircraft gain energy from lift.
+        # Lift is perpendicular to the relative airflow, not the world vertical.
         var lift_direction := aircraft_up - velocity_direction * aircraft_up.dot(velocity_direction)
         if lift_direction.length_squared() > 0.0001:
             lift_direction = lift_direction.normalized()
             apply_central_force(lift_direction * lift_force)
+            load_factor = lift_force / maxf(mass * GRAVITY, 1.0)
 
         var drag_coefficient := spec.drag_coefficient + INDUCED_DRAG_FACTOR * cl * cl
+        if gear_deployed:
+            drag_coefficient += 0.018
         if airbrake and spec.jet_airbrake:
-            drag_coefficient *= 2.8
+            drag_coefficient *= 2.6
         var drag_force := dynamic_pressure * spec.wing_area_m2 * drag_coefficient
         apply_central_force(-velocity_direction * drag_force)
 
-        # Strong, smooth overspeed drag prevents a dive from accelerating without limit.
+        # A smooth aerodynamic overspeed penalty replaces an abrupt velocity clamp.
         var overspeed_ratio := maxf(0.0, speed / maxf(spec.max_speed_ms, 1.0) - 1.0)
         if overspeed_ratio > 0.0:
-            var overspeed_force := mass * GRAVITY * OVERSPEED_BRAKE_G * overspeed_ratio
-            apply_central_force(-velocity_direction * overspeed_force)
+            var brake_g := minf(6.0, OVERSPEED_BRAKE_G * overspeed_ratio * overspeed_ratio)
+            apply_central_force(-velocity_direction * mass * GRAVITY * brake_g)
 
     apply_central_force(forward * spec.max_thrust_n * throttle)
 
-    var authority := clampf(speed / maxf(spec.stall_speed_ms, 1.0), 0.25, 1.2)
-    var torque_scale := 1800.0 * spec.maneuverability * authority
+    # Control authority grows with dynamic pressure and fades near/under stall speed.
+    var authority := clampf((speed / maxf(spec.stall_speed_ms, 1.0)) ** 2, 0.08, 1.0)
+    var torque_scale := 1450.0 * spec.maneuverability * authority
     apply_torque(global_basis.x * pitch_input * torque_scale)
-    apply_torque(global_basis.z * -roll_input * torque_scale * 1.15)
-    apply_torque(global_basis.y * yaw_input * torque_scale * 0.38)
+    apply_torque(global_basis.z * -roll_input * torque_scale * 1.05)
+    apply_torque(global_basis.y * yaw_input * torque_scale * 0.32)
+
+    # Aerodynamic damping discourages endless spins while preserving manoeuvrability.
+    if speed > 8.0:
+        apply_torque(-angular_velocity * (0.8 + speed * 0.012))
 
     if gear_deployed and wheel_brake and global_position.y < 42.0 and speed > 0.1:
-        apply_central_force(-velocity.normalized() * minf(mass * 5.0, speed * mass * 1.8))
-
-    # A final safety ceiling protects against numerical spikes and extreme dives.
-    var hard_speed_limit := spec.max_speed_ms * HARD_OVERSPEED_FACTOR
-    if linear_velocity.length() > hard_speed_limit:
-        linear_velocity = linear_velocity.normalized() * hard_speed_limit
+        apply_central_force(-velocity.normalized() * minf(mass * 7.0, speed * mass * 2.2))
 
 func _build_visual() -> void:
     var body_mat := StandardMaterial3D.new()
@@ -173,6 +173,7 @@ func _build_visual() -> void:
             wheel.mesh = wheel_mesh
             wheel.position = Vector3(x, -0.95, 0.3)
             wheel.rotation.z = PI / 2.0
-            wheel.material_override = StandardMaterial3D.new()
-            wheel.material_override.albedo_color = Color(0.06, 0.06, 0.07)
+            var wheel_mat := StandardMaterial3D.new()
+            wheel_mat.albedo_color = Color(0.06, 0.06, 0.07)
+            wheel.material_override = wheel_mat
             add_child(wheel)
