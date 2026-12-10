@@ -3,6 +3,8 @@ extends Node3D
 const WorldScript = preload("res://scripts/world_builder.gd")
 const AircraftScript = preload("res://scripts/aircraft.gd")
 const FlightOverlayScript = preload("res://scripts/flight_overlay.gd")
+const EarthModelScript = preload("res://scripts/earth_model.gd")
+const SimulationClockScript = preload("res://scripts/simulation_clock.gd")
 const PLANE_FILES := [
     "res://resources/planes/trainer.tres",
     "res://resources/planes/sport.tres",
@@ -18,6 +20,8 @@ const MAIN_START := Vector3(0, 36.4, 560)
 const MAIN_RUNWAY_Y := 35.0
 
 var world: WorldBuilder
+var simulation_clock: SimulationClock
+var time_label: Label
 var aircraft: Aircraft
 var camera: Camera3D
 var camera_mode := 0
@@ -63,11 +67,18 @@ func _ready() -> void:
     world.name = "IslandWorld"
     add_child(world)
     world.build_world()
+    simulation_clock = SimulationClockScript.new()
+    simulation_clock.start()
+    _update_world_time()
     _create_camera()
     _build_interface()
     _show_menu()
 
 func _process(delta: float) -> void:
+    if simulation_clock != null:
+        simulation_clock.advance(delta)
+        _update_world_time()
+
     if not is_flying or aircraft == null:
         return
     if is_paused:
@@ -81,6 +92,18 @@ func _process(delta: float) -> void:
         var gyro := Input.get_gyroscope()
         aircraft.pitch_input = clampf(gyro.x * sensitivity * 1.8, -1.0, 1.0)
         aircraft.roll_input = clampf(-gyro.y * sensitivity * 1.8, -1.0, 1.0)
+
+func _update_world_time() -> void:
+    if simulation_clock == null or world == null:
+        return
+    var solar_state: Dictionary = EarthModelScript.solar_position_from_unix(
+        simulation_clock.unix_time_utc,
+        world.get_origin_latitude_deg(),
+        world.get_origin_longitude_deg()
+    )
+    world.update_solar_environment(solar_state)
+    if time_label != null:
+        time_label.text = "МЕСТНОЕ СОЛНЕЧНОЕ: " + simulation_clock.get_local_solar_time_text(world.get_origin_longitude_deg())
 
 func _physics_process(_delta: float) -> void:
     if not is_flying or aircraft == null or is_paused:
@@ -273,8 +296,8 @@ func _build_interface() -> void:
 func _build_hud() -> void:
     var info := PanelContainer.new()
     info.position = Vector2(16, 16)
-    info.custom_minimum_size = Vector2(250, 136)
-    info.size = Vector2(250, 136)
+    info.custom_minimum_size = Vector2(300, 164)
+    info.size = Vector2(300, 164)
     hud_root.add_child(info)
     var info_box := VBoxContainer.new()
     info.add_child(info_box)
@@ -284,6 +307,7 @@ func _build_hud() -> void:
     heading_label = _add_hud_label(info_box, "КУРС: 000°")
     throttle_label = _add_hud_label(info_box, "ГАЗ: 0%")
     config_label = _add_hud_label(info_box, "ШАССИ: ВЫПУЩЕНЫ · ЗАКРЫЛКИ: 0")
+    time_label = _add_hud_label(info_box, "МЕСТНОЕ СОЛНЕЧНОЕ: --:--:--")
 
     warning_label = Label.new()
     warning_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -345,6 +369,8 @@ func _add_flight_button(text_value: String, offset: Vector2, callback: Callable)
     buttons.append(button)
 
 func _show_menu() -> void:
+    if simulation_clock != null:
+        simulation_clock.set_paused(false)
     menu_panel.show()
     hud_root.hide()
     pause_panel.hide()
@@ -372,6 +398,8 @@ func _start_flight() -> void:
     aircraft.linear_velocity = Vector3.ZERO
     aircraft.angular_velocity = Vector3.ZERO
     aircraft.throttle = 0.58
+    if simulation_clock != null:
+        simulation_clock.set_paused(false)
     camera_mode = 0
     is_flying = true
     is_paused = false
@@ -541,6 +569,8 @@ func _toggle_brake() -> void:
 
 func _pause_flight() -> void:
     is_paused = true
+    if simulation_clock != null:
+        simulation_clock.set_paused(true)
     get_tree().paused = true
     pause_panel.show()
 
@@ -548,6 +578,8 @@ func _resume_flight() -> void:
     pause_panel.hide()
     get_tree().paused = false
     is_paused = false
+    if simulation_clock != null:
+        simulation_clock.set_paused(false)
 
 func _restart_flight() -> void:
     get_tree().paused = false
@@ -557,6 +589,8 @@ func _restart_flight() -> void:
 
 func _return_to_menu() -> void:
     get_tree().paused = false
+    if simulation_clock != null:
+        simulation_clock.set_paused(false)
     _show_menu()
 
 func _show_settings() -> void:
