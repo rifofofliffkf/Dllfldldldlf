@@ -6,7 +6,12 @@ const FlightOverlayScript = preload("res://scripts/flight_overlay.gd")
 const PLANE_FILES := [
     "res://resources/planes/trainer.tres",
     "res://resources/planes/sport.tres",
-    "res://resources/planes/jet.tres"
+    "res://resources/planes/jet.tres",
+    "res://resources/planes/turboprop.tres",
+    "res://resources/planes/bush.tres",
+    "res://resources/planes/glider.tres",
+    "res://resources/planes/business_jet.tres",
+    "res://resources/planes/regional.tres"
 ]
 const SAVE_PATH := "user://aero_island.cfg"
 const MAIN_START := Vector3(0, 36.4, 560)
@@ -185,7 +190,7 @@ func _build_interface() -> void:
     title.add_theme_font_size_override("font_size", 34)
     menu_box.add_child(title)
     var subtitle := Label.new()
-    subtitle.text = "Офлайн 3D авиасимулятор · версия 0.3"
+    subtitle.text = "Офлайн авиасимулятор · версия 0.4"
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     menu_box.add_child(subtitle)
 
@@ -197,6 +202,11 @@ func _build_interface() -> void:
     plane_option.add_item("Учебный винтовой", 0)
     plane_option.add_item("Спортивный пилотажный", 1)
     plane_option.add_item("Лёгкий реактивный", 2)
+    plane_option.add_item("Двухмоторный турбовинтовой", 3)
+    plane_option.add_item("STOL / Бушкрафт", 4)
+    plane_option.add_item("Планёр", 5)
+    plane_option.add_item("Лёгкий бизнес-джет", 6)
+    plane_option.add_item("Региональный авиалайнер", 7)
     plane_option.select(selected_plane)
     plane_option.item_selected.connect(_on_plane_selected)
     menu_box.add_child(plane_option)
@@ -207,10 +217,8 @@ func _build_interface() -> void:
     var mode_option := OptionButton.new()
     mode_option.name = "ModeOption"
     mode_option.add_item("Свободный полёт", 0)
-    mode_option.add_item("Взлёт и посадка", 1)
-    mode_option.add_item("Кольца на время", 2)
-    mode_option.add_item("Маршрут между аэродромами", 3)
-    mode_option.select(selected_mode)
+    mode_option.select(0)
+    selected_mode = 0
     mode_option.item_selected.connect(_on_mode_selected)
     menu_box.add_child(mode_option)
 
@@ -583,8 +591,8 @@ func _save_settings() -> void:
 func _load_settings() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(SAVE_PATH) == OK:
-        selected_plane = clampi(int(cfg.get_value("game", "plane", 0)), 0, 2)
-        selected_mode = clampi(int(cfg.get_value("game", "mode", 0)), 0, 3)
+        selected_plane = clampi(int(cfg.get_value("game", "plane", 0)), 0, 7)
+        selected_mode = 0
         control_scheme = clampi(int(cfg.get_value("controls", "scheme", 0)), 0, 2)
         sensitivity = clampf(float(cfg.get_value("controls", "sensitivity", 1.0)), 0.4, 2.0)
         auto_level = bool(cfg.get_value("controls", "auto_level", true))
