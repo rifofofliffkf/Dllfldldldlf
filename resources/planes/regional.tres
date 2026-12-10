@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="PlaneSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plane_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Региональный авиалайнер"
+mass_kg = 12500.0
+max_thrust_n = 84000.0
+wing_area_m2 = 58.0
+stall_speed_ms = 62.0
+max_speed_ms = 245.0
+maneuverability = 0.42
+max_positive_g = 2.8
+max_negative_g = 1.0
+critical_aoa_deg = 12.5
+drag_coefficient = 0.034
+jet_airbrake = true
