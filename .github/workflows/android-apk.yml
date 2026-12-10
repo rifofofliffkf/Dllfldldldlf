@@ -53,6 +53,8 @@ jobs:
             echo "Mathematical foundation tests failed."
             exit 1
           fi
+      - name: Validate aircraft script parsing
+        run: godot --headless --path . --script tests/test_aircraft_parse.gd
       - name: Smoke test main scene at runtime
         shell: bash
         run: |

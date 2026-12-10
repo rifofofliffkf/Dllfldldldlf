@@ -19,7 +19,7 @@ const PLANE_FILES := [
     "res://resources/planes/regional.tres"
 ]
 const SAVE_PATH := "user://aero_island.cfg"
-const MAIN_START := Vector3(0, 36.59, 560)
+const MAIN_START := Vector3(0, 36.61, 560)
 const MAIN_RUNWAY_Y := 35.0
 
 var world: WorldBuilder
@@ -507,20 +507,20 @@ func _update_mission() -> void:
 func _on_aircraft_body_entered(body: Node) -> void:
     if not is_flying or aircraft == null:
         return
-    var speed := aircraft.linear_velocity.length()
+    var speed: float = aircraft.linear_velocity.length()
     if body.name == "IslandCollision" and aircraft.global_position.y > MAIN_RUNWAY_Y + 5.0:
         _crash_and_respawn("Столкновение с рельефом · перезапуск")
     elif body.name == "RunwayCollision" and speed > 78.0:
         _crash_and_respawn("Слишком жёсткое касание ВПП · перезапуск")
 
 func _check_landing_or_crash() -> void:
-    var p := aircraft.global_position
-    var speed := aircraft.linear_velocity.length()
+    var p: Vector3 = aircraft.global_position
+    var speed: float = aircraft.linear_velocity.length()
     if p.y < 3.0 or (p.y < 15.0 and speed > 45.0):
         _crash_and_respawn("Крушение · самолёт возвращён на ВПП")
         return
-    var on_main := absf(p.x) < 58.0 and absf(p.z) < 890.0 and p.y < MAIN_RUNWAY_Y + 4.0
-    var on_small := absf(p.x - 2200.0) < 48.0 and absf(p.z + 650.0) < 360.0 and p.y < 56.0
+    var on_main: bool = absf(p.x) < 58.0 and absf(p.z) < 890.0 and p.y < MAIN_RUNWAY_Y + 4.0
+    var on_small: bool = absf(p.x - 2200.0) < 48.0 and absf(p.z + 650.0) < 360.0 and p.y < 56.0
     if on_main or on_small:
         if speed < 2.0 and absf(aircraft.linear_velocity.y) < 1.0 and aircraft.gear_deployed:
             status_label.text = "На ВПП · готов к разбегу"
@@ -546,10 +546,9 @@ func _crash_and_respawn(message: String) -> void:
     mission_elapsed = 0.0
 
 func _update_hud() -> void:
-    var speed := aircraft.linear_velocity.length()
-    var altitude := maxf(0.0, aircraft.global_position.y - MAIN_RUNWAY_Y)
+    var altitude: float = aircraft.radar_altitude_m
     speed_label.text = "IAS: %d · TAS: %d км/ч" % [int(aircraft.indicated_airspeed_ms * 3.6), int(aircraft.true_airspeed_ms * 3.6)]
-    altitude_label.text = "ВЫСОТА: %d м" % int(altitude)
+    altitude_label.text = "РАДИОВЫСОТА: %d м" % int(altitude)
     vertical_label.text = "ВЕРТ. СКОРОСТЬ: %.1f м/с" % aircraft.linear_velocity.y
     heading_label.text = "КУРС MAG: %03d° · TRUE: %03d°" % [int(aircraft.magnetic_heading_deg), int(aircraft.true_heading_deg)]
     var airdata_label := hud_root.find_child("AirDataLabel", true, false) as Label
@@ -569,7 +568,7 @@ func _update_hud() -> void:
 func _update_camera(_delta: float) -> void:
     if aircraft == null:
         return
-    var basis := aircraft.global_basis
+    var basis: Basis = aircraft.global_basis
     if camera_mode == 0:
         camera.global_position = aircraft.global_position + basis * Vector3(0, 7.0, 22.0)
         camera.look_at(aircraft.global_position + basis * Vector3(0, 1.5, -12.0), Vector3.UP)

@@ -199,7 +199,7 @@ func _physics_process(delta: float) -> void:
     apply_central_force(force_world)
 
     var moment_body: Vector3 = aero["moment_body"]
-    var torque_world: Vector3 = forward * -moment_body.x + right * moment_body.y - aircraft_up * moment_body.z
+    var torque_world: Vector3 = forward * moment_body.x + right * moment_body.y - aircraft_up * moment_body.z
     var prop_torque: float = float(aero["propeller_torque_nm"])
     if prop_torque > 0.0:
         torque_world += forward * -prop_torque
