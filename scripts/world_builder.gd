@@ -40,6 +40,9 @@ func h_terr(latitude_deg: float, longitude_deg: float) -> float:
     )
     return _height(local_position.x, -local_position.z)
 
+func get_terrain_height_local(east_m: float, south_m: float) -> float:
+    return _height(east_m, south_m)
+
 func build_world() -> void:
     _build_ocean()
     _build_island()
