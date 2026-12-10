@@ -12,6 +12,16 @@ const SMALL_RUNWAY_Y := 47.0
 var sky_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var sun_light: DirectionalLight3D
+var terrain_noise := FastNoiseLite.new()
+
+func _init() -> void:
+    terrain_noise.seed = 3204026
+    terrain_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+    terrain_noise.frequency = 0.00062
+    terrain_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+    terrain_noise.fractal_octaves = 4
+    terrain_noise.fractal_gain = 0.52
+    terrain_noise.fractal_lacunarity = 2.0
 
 func get_origin_latitude_deg() -> float:
     return ORIGIN_LATITUDE_DEG
@@ -72,6 +82,7 @@ func _height(x: float, z: float) -> float:
     main_height += 42.0 * exp(-pow(Vector2(x + 450.0, z - 2550.0).length() / 820.0, 2.0))
     var main_coast := 1.0 - smoothstep(3300.0, 4200.0, main_radius)
     var height := lerpf(-5.0, main_height, main_coast)
+    height += terrain_noise.get_noise_2d(x, z) * 14.0 * main_coast
 
     # Satellite islands: center X, center Z, coastline radius, peak elevation.
     var islands: Array[Vector4] = [
@@ -87,6 +98,7 @@ func _height(x: float, z: float) -> float:
         if coast > 0.0:
             var peak: float = island.w * exp(-pow(distance / (island.z * 0.48), 2.0))
             var island_height: float = lerpf(-5.0, 12.0 + peak, coast)
+            island_height += terrain_noise.get_noise_2d(x + island.x * 0.31, z + island.y * 0.31) * 8.0 * coast
             height = maxf(height, island_height)
 
     # Flatten safe runway aprons while keeping the rest of the terrain irregular.

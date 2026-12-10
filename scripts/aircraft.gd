@@ -9,6 +9,12 @@ const WeatherModelScript = preload("res://scripts/weather_model.gd")
 var spec: PlaneSpec
 var world_model: Node3D
 var weather_model: RefCounted
+var magnetic_model: RefCounted
+var magnetic_field_ned := Vector3(22000.0, 0.0, 40000.0)
+var magnetic_declination_deg: float = 0.0
+var magnetic_heading_deg: float = 0.0
+var true_heading_deg: float = 0.0
+var _magnetic_update_timer: float = 100.0
 var throttle: float = 0.0
 var pitch_input: float = 0.0
 var roll_input: float = 0.0
@@ -65,9 +71,11 @@ func setup(plane_spec: PlaneSpec) -> void:
     collision.position = Vector3(0.0, 0.0, 0.0)
     add_child(collision)
 
-func configure_environment(world: Node3D, weather: RefCounted) -> void:
+func configure_environment(world: Node3D, weather: RefCounted, magnetic: RefCounted = null) -> void:
     world_model = world
     weather_model = weather
+    magnetic_model = magnetic
+    _magnetic_update_timer = 100.0
 
 func _physics_process(delta: float) -> void:
     if spec == null:
@@ -100,6 +108,24 @@ func _physics_process(delta: float) -> void:
     var body_velocity_scene: Vector3 = global_basis.inverse() * air_velocity_world
     var velocity_body := Vector3(-body_velocity_scene.z, body_velocity_scene.x, -body_velocity_scene.y)
     true_airspeed_ms = velocity_body.length()
+
+    _magnetic_update_timer += dt
+    if magnetic_model != null and _magnetic_update_timer >= 5.0:
+        _magnetic_update_timer = 0.0
+        var utc: Dictionary = Time.get_datetime_dict_from_system(true)
+        var year: int = int(utc.get("year", 2026))
+        var year_start: float = Time.get_unix_time_from_datetime_dict({"year": year, "month": 1, "day": 1, "hour": 0, "minute": 0, "second": 0})
+        var next_year: float = Time.get_unix_time_from_datetime_dict({"year": year + 1, "month": 1, "day": 1, "hour": 0, "minute": 0, "second": 0})
+        var now_utc: float = Time.get_unix_time_from_system()
+        var decimal_year: float = float(year) + (now_utc - year_start) / maxf(next_year - year_start, 1.0)
+        var magnetic_state: Dictionary = magnetic_model.call("calculate", latitude_deg, longitude_deg, height_m, decimal_year)
+        if bool(magnetic_state.get("valid", false)):
+            magnetic_field_ned = Vector3(
+                float(magnetic_state["north_nt"]),
+                float(magnetic_state["east_nt"]),
+                float(magnetic_state["down_nt"])
+            )
+            magnetic_declination_deg = float(magnetic_state["declination_deg"])
 
     var weather_settings: Dictionary = weather.get_atmosphere_settings() if weather != null else {}
     var qnh: float = float(weather_settings.get("qnh_pa", 101325.0))
@@ -151,6 +177,14 @@ func _physics_process(delta: float) -> void:
     var forward := -global_basis.z.normalized()
     var right := global_basis.x.normalized()
     var aircraft_up := global_basis.y.normalized()
+    true_heading_deg = fposmod(rad_to_deg(atan2(forward.x, -forward.z)), 360.0)
+    var field_world := Vector3(magnetic_field_ned.y, -magnetic_field_ned.z, -magnetic_field_ned.x)
+    var field_scene := global_basis.inverse() * field_world
+    var field_body := Vector3(-field_scene.z, field_scene.x, -field_scene.y)
+    if field_body.x * field_body.x + field_body.y * field_body.y > 1.0:
+        magnetic_heading_deg = fposmod(-rad_to_deg(atan2(field_body.y, field_body.x)), 360.0)
+    else:
+        magnetic_heading_deg = fposmod(true_heading_deg - magnetic_declination_deg, 360.0)
     var force_body: Vector3 = aero["force_body"]
     var force_world: Vector3 = forward * force_body.x + right * force_body.y - aircraft_up * force_body.z
     apply_central_force(force_world)

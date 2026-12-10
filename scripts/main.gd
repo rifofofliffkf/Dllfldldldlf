@@ -5,6 +5,8 @@ const AircraftScript = preload("res://scripts/aircraft.gd")
 const FlightOverlayScript = preload("res://scripts/flight_overlay.gd")
 const EarthModelScript = preload("res://scripts/earth_model.gd")
 const WeatherModelScript = preload("res://scripts/weather_model.gd")
+const MagneticModelScript = preload("res://scripts/magnetic_model.gd")
+const NavigationModelScript = preload("res://scripts/navigation_model.gd")
 const SimulationClockScript = preload("res://scripts/simulation_clock.gd")
 const PLANE_FILES := [
     "res://resources/planes/trainer.tres",
@@ -23,6 +25,8 @@ const MAIN_RUNWAY_Y := 35.0
 var world: WorldBuilder
 var simulation_clock: SimulationClock
 var weather_model: RefCounted
+var magnetic_model: RefCounted
+var navigation_model = NavigationModelScript
 var time_label: Label
 var aircraft: Aircraft
 var camera: Camera3D
@@ -70,6 +74,8 @@ func _ready() -> void:
     add_child(world)
     world.build_world()
     weather_model = WeatherModelScript.new(3204026)
+    magnetic_model = MagneticModelScript.new()
+    magnetic_model.load_coefficients("res://data/WMM.COF")
     simulation_clock = SimulationClockScript.new()
     simulation_clock.start()
     _update_world_time()
@@ -309,15 +315,19 @@ func _build_interface() -> void:
 func _build_hud() -> void:
     var info := PanelContainer.new()
     info.position = Vector2(16, 16)
-    info.custom_minimum_size = Vector2(300, 164)
-    info.size = Vector2(300, 164)
+    info.custom_minimum_size = Vector2(365, 238)
+    info.size = Vector2(365, 238)
     hud_root.add_child(info)
     var info_box := VBoxContainer.new()
     info.add_child(info_box)
     speed_label = _add_hud_label(info_box, "СКОРОСТЬ: 0 км/ч")
     altitude_label = _add_hud_label(info_box, "ВЫСОТА: 0 м")
     vertical_label = _add_hud_label(info_box, "ВЕРТ. СКОРОСТЬ: 0 м/с")
-    heading_label = _add_hud_label(info_box, "КУРС: 000°")
+    heading_label = _add_hud_label(info_box, "КУРС MAG: 000° · TRUE: 000°")
+    var airdata_label := _add_hud_label(info_box, "MACH: 0.00 · QNH: 1013")
+    airdata_label.name = "AirDataLabel"
+    var navigation_label := _add_hud_label(info_box, "GPS: -- · ДО ДОМА: --")
+    navigation_label.name = "NavigationLabel"
     throttle_label = _add_hud_label(info_box, "ГАЗ: 0%")
     config_label = _add_hud_label(info_box, "ШАССИ: ВЫПУЩЕНЫ · ЗАКРЫЛКИ: 0")
     time_label = _add_hud_label(info_box, "МЕСТНОЕ СОЛНЕЧНОЕ: --:--:--")
@@ -404,7 +414,7 @@ func _start_flight() -> void:
     aircraft = AircraftScript.new()
     aircraft.name = "PlayerAircraft"
     aircraft.setup(spec)
-    aircraft.configure_environment(world, weather_model)
+    aircraft.configure_environment(world, weather_model, magnetic_model)
     aircraft.body_entered.connect(_on_aircraft_body_entered)
     add_child(aircraft)
     aircraft.global_position = MAIN_START
@@ -538,10 +548,19 @@ func _crash_and_respawn(message: String) -> void:
 func _update_hud() -> void:
     var speed := aircraft.linear_velocity.length()
     var altitude := maxf(0.0, aircraft.global_position.y - MAIN_RUNWAY_Y)
-    speed_label.text = "СКОРОСТЬ: %d км/ч" % int(speed * 3.6)
+    speed_label.text = "IAS: %d · TAS: %d км/ч" % [int(aircraft.indicated_airspeed_ms * 3.6), int(aircraft.true_airspeed_ms * 3.6)]
     altitude_label.text = "ВЫСОТА: %d м" % int(altitude)
     vertical_label.text = "ВЕРТ. СКОРОСТЬ: %.1f м/с" % aircraft.linear_velocity.y
-    heading_label.text = "КУРС: %03d°" % int(wrapf(rad_to_deg(aircraft.rotation.y), 0.0, 360.0))
+    heading_label.text = "КУРС MAG: %03d° · TRUE: %03d°" % [int(aircraft.magnetic_heading_deg), int(aircraft.true_heading_deg)]
+    var airdata_label := hud_root.find_child("AirDataLabel", true, false) as Label
+    if airdata_label != null:
+        airdata_label.text = "MACH: %.2f · QNH: %.0f hPa · G: %.2f" % [aircraft.mach_number, weather_model.qnh_pa / 100.0, aircraft.load_factor]
+    var navigation_label := hud_root.find_child("NavigationLabel", true, false) as Label
+    if navigation_label != null and world != null and navigation_model != null:
+        var current_geo: Dictionary = world.local_to_geodetic(aircraft.global_position)
+        var home_geo: Dictionary = world.local_to_geodetic(Vector3(0.0, MAIN_RUNWAY_Y, 0.0))
+        var home_leg: Dictionary = navigation_model.vincenty_inverse(float(current_geo["latitude_deg"]), float(current_geo["longitude_deg"]), float(home_geo["latitude_deg"]), float(home_geo["longitude_deg"]))
+        navigation_label.text = "GPS: %.4f°, %.4f° · ДО ДОМА: %.1f км" % [float(current_geo["latitude_deg"]), float(current_geo["longitude_deg"]), float(home_leg["distance_m"]) / 1000.0]
     throttle_label.text = "ГАЗ: %d%%" % int(aircraft.throttle * 100.0)
     var gear_text := "ВЫПУЩЕНЫ" if aircraft.gear_deployed else "УБРАНЫ"
     config_label.text = "ШАССИ: %s · ЗАКРЫЛКИ: %d" % [gear_text, aircraft.flaps]

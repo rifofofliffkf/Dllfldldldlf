@@ -3,6 +3,11 @@ extends SceneTree
 const Earth = preload("res://scripts/earth_model.gd")
 const Atmosphere = preload("res://scripts/atmosphere_model.gd")
 const Clock = preload("res://scripts/simulation_clock.gd")
+const Navigation = preload("res://scripts/navigation_model.gd")
+const Weather = preload("res://scripts/weather_model.gd")
+const FlightDynamics = preload("res://scripts/flight_dynamics.gd")
+const PlaneSpecScript = preload("res://scripts/plane_spec.gd")
+const Magnetic = preload("res://scripts/magnetic_model.gd")
 
 var failures: int = 0
 
@@ -24,6 +29,10 @@ func _run_tests() -> void:
     _test_humid_air()
     _test_accelerated_clock()
     _test_solar_ephemeris()
+    _test_navigation()
+    _test_weather()
+    _test_flight_dynamics()
+    _test_magnetic_model()
 
 func _expect(condition: bool, message: String) -> void:
     if not condition:
@@ -101,3 +110,39 @@ func _test_solar_ephemeris() -> void:
     var azimuth: float = float(solar["azimuth_deg"])
     _expect(elevation >= -90.0 and elevation <= 90.0, "Solar elevation out of range")
     _expect(azimuth >= 0.0 and azimuth < 360.0, "Solar azimuth out of range")
+
+
+func _test_navigation() -> void:
+    var one_degree: Dictionary = Navigation.vincenty_inverse(0.0, 0.0, 0.0, 1.0)
+    _expect(bool(one_degree["converged"]), "Vincenty inverse failed to converge")
+    _expect(absf(float(one_degree["distance_m"]) - 111319.4908) < 0.02, "Vincenty WGS84 distance mismatch")
+    _expect(absf(float(one_degree["initial_bearing_deg"]) - 90.0) < 1.0e-6, "Vincenty bearing mismatch")
+    var destination: Dictionary = Navigation.great_circle_destination(32.0, -40.0, 90.0, 10000.0)
+    var inverse: Dictionary = Navigation.great_circle_inverse(32.0, -40.0, float(destination["latitude_deg"]), float(destination["longitude_deg"]))
+    _expect(absf(float(inverse["distance_m"]) - 10000.0) < 0.01, "Great-circle direct/inverse distance mismatch")
+    _expect(absf(Navigation.dme_slant_range_m(3000.0, 4000.0) - 5000.0) < 1.0e-6, "DME slant range mismatch")
+
+func _test_weather() -> void:
+    var weather = Weather.new(123456)
+    weather.set_preset(Weather.Preset.STORM)
+    _expect(weather.qnh_pa < 100000.0 and weather.wind_speed_ms > 15.0, "Storm preset was not applied")
+    var wind: Vector3 = weather.update(0.02, 100.0, 55.0, 32.0, 10.0)
+    _expect(wind.length() < 100.0, "Weather model produced implausible wind")
+    _expect(float(weather.get_atmosphere_settings()["relative_humidity"]) > 0.8, "Storm humidity preset mismatch")
+
+func _test_flight_dynamics() -> void:
+    var spec = PlaneSpecScript.new()
+    var controls := {"elevator": 0.0, "aileron": 0.0, "rudder": 0.0, "flaps": 0.0, "gear_down": true, "airbrake": false, "throttle": 0.6}
+    var state: Dictionary = FlightDynamics.calculate(spec, Vector3(50.0, 0.0, 2.0), Vector3.ZERO, 1.225, 340.0, controls, 1.0, 0.0, 0.0, 1.0 / 60.0, 100.0)
+    _expect(float(state["lift_n"]) > 0.0, "Positive alpha must produce lift")
+    _expect(float(state["drag_n"]) > 0.0, "Aerodynamic drag must be positive")
+    _expect(float(state["engine_thrust_n"]) > 0.0, "Prop engine did not produce thrust")
+    _expect((state["force_body"] as Vector3).length() < 100000.0, "Flight dynamics produced unbounded force")
+
+func _test_magnetic_model() -> void:
+    var magnetic = Magnetic.new()
+    _expect(magnetic.load_coefficients("res://data/WMM.COF"), "WMM coefficient file failed to load")
+    var field: Dictionary = magnetic.calculate(32.0, -40.0, 0.0, 2026.0)
+    _expect(bool(field.get("valid", false)), "WMM field calculation failed")
+    _expect(float(field.get("total_nt", 0.0)) > 20000.0 and float(field.get("total_nt", 0.0)) < 70000.0, "WMM total field outside Earth range")
+    _expect(absf(float(field.get("declination_deg", 999.0))) < 45.0, "WMM declination outside plausible range")
