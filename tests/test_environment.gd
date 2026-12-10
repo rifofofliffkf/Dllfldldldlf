@@ -36,6 +36,7 @@ func _run_tests() -> void:
     _test_flight_dynamics()
     _test_magnetic_model()
     _test_landing_gear()
+    _test_terrain_penetration_guard()
     _test_horizon_geometry()
     _test_radio_navigation()
     _test_performance_equations()
@@ -190,6 +191,12 @@ func _test_landing_gear() -> void:
     _expect(slope_force.x < 0.0, "Landing gear normal force ignored the terrain slope")
     _expect(slope_force.normalized().dot(slope_normal) > 0.99, "Static tire force on slope was not normal to the surface")
 
+
+func _test_terrain_penetration_guard() -> void:
+    _expect(absf(LandingGear.terrain_penetration_correction(0.20)) < 1.0e-9, "Terrain guard moved an aircraft above the surface")
+    _expect(absf(LandingGear.terrain_penetration_correction(-0.005)) < 1.0e-9, "Terrain guard reacted to harmless solver noise")
+    _expect(absf(LandingGear.terrain_penetration_correction(-1.25) - 1.31) < 1.0e-6, "Terrain guard did not restore a deeply penetrating aircraft")
+    _expect(absf(LandingGear.terrain_penetration_correction(-0.40, 0.10) - 0.50) < 1.0e-6, "Terrain guard skin distance was not applied")
 
 func _test_horizon_geometry() -> void:
     var horizon_2m: float = Earth.horizon_distance_m(2.0, 1.0)
