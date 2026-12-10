@@ -43,6 +43,16 @@ jobs:
           test -f scripts/main.gd
       - name: Import and validate project
         run: godot --headless --editor --path . --quit
+      - name: Run mathematical foundation tests
+        shell: bash
+        run: |
+          mkdir -p build
+          set -o pipefail
+          godot --headless --path . --script tests/test_environment.gd 2>&1 | tee build/environment-tests.log
+          if grep -E "TEST FAILURE:|SCRIPT ERROR:|ERROR:" build/environment-tests.log; then
+            echo "Mathematical foundation tests failed."
+            exit 1
+          fi
       - name: Smoke test main scene at runtime
         shell: bash
         run: |
