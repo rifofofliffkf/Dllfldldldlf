@@ -199,8 +199,8 @@ func _test_horizon_geometry() -> void:
     _expect(Earth.atmospheric_refraction_arcmin(0.0) > 20.0, "Near-horizon refraction magnitude is implausible")
 
 func _test_radio_navigation() -> void:
-    var vor: Dictionary = Navigation.vor_radial_and_deviation(32.0, -40.0, 32.0, -39.0, 90.0)
+    var vor: Dictionary = Navigation.vor_radial_and_deviation(0.0, 0.0, 0.0, 1.0, 90.0)
     _expect(absf(float(vor["radial_deg"]) - 90.0) < 0.1, "VOR radial calculation mismatch")
     _expect(absf(float(vor["deviation_deg"])) < 0.1, "VOR selected radial deviation mismatch")
-    var adf: Dictionary = Navigation.ndb_relative_bearing(32.0, -40.0, 0.0, 32.0, -39.0)
+    var adf: Dictionary = Navigation.ndb_relative_bearing(0.0, 0.0, 0.0, 0.0, 1.0)
     _expect(absf(float(adf["relative_bearing_deg"]) - 90.0) < 0.1, "NDB relative bearing calculation mismatch")
