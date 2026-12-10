@@ -43,10 +43,14 @@ static func calculate_contact(
     friction_coefficient: float,
     rolling_resistance: float,
     brake_active: bool,
-    delta: float
+    delta: float,
+    surface_normal_world: Vector3 = Vector3.UP
 ) -> Dictionary:
     var dt: float = maxf(delta, 1.0e-4)
-    var compression: float = clampf(wheel_radius_m - (wheel_center_world.y - terrain_height_m), 0.0, 0.45)
+    var surface_normal: Vector3 = surface_normal_world.normalized()
+    var surface_point := Vector3(wheel_center_world.x, terrain_height_m, wheel_center_world.z)
+    var wheel_clearance: float = (wheel_center_world - surface_point).dot(surface_normal)
+    var compression: float = clampf(wheel_radius_m - wheel_clearance, 0.0, 0.45)
     if compression <= 0.0:
         return {
             "compression_m": 0.0,
@@ -65,8 +69,14 @@ static func calculate_contact(
             "contact": true
         }
 
-    var forward: Vector3 = forward_world.normalized()
-    var right: Vector3 = right_world.normalized()
+    var forward: Vector3 = forward_world - surface_normal * forward_world.dot(surface_normal)
+    if forward.length_squared() < 1.0e-8:
+        forward = surface_normal.cross(right_world)
+    forward = forward.normalized()
+    var right: Vector3 = right_world - surface_normal * right_world.dot(surface_normal)
+    if right.length_squared() < 1.0e-8:
+        right = forward.cross(surface_normal)
+    right = right.normalized()
     var longitudinal_speed: float = point_velocity_world.dot(forward)
     var lateral_speed: float = point_velocity_world.dot(right)
     var longitudinal_slip: float = 0.0
@@ -87,14 +97,15 @@ static func calculate_contact(
         longitudinal_force *= scale
         lateral_force *= scale
 
-    var total_force := Vector3.UP * normal_force + forward * longitudinal_force + right * lateral_force
+    var total_force := surface_normal * normal_force + forward * longitudinal_force + right * lateral_force
     return {
         "compression_m": compression,
         "normal_force_n": normal_force,
         "longitudinal_force_n": longitudinal_force,
         "lateral_force_n": lateral_force,
         "force_world": total_force,
-        "contact": true
+        "contact": true,
+        "surface_normal_world": surface_normal
     }
 
 static func radar_altitude(aircraft_height_m: float, terrain_height_m: float) -> float:

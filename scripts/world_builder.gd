@@ -53,6 +53,17 @@ func h_terr(latitude_deg: float, longitude_deg: float) -> float:
 func get_terrain_height_local(east_m: float, south_m: float) -> float:
     return _height(east_m, south_m)
 
+func _terrain_surface_normal(east_m: float, south_m: float) -> Vector3:
+    const SAMPLE_STEP_M: float = 5.0
+    var d_height_d_east: float = (
+        _height(east_m + SAMPLE_STEP_M, south_m) - _height(east_m - SAMPLE_STEP_M, south_m)
+    ) / (2.0 * SAMPLE_STEP_M)
+    var d_height_d_south: float = (
+        _height(east_m, south_m + SAMPLE_STEP_M) - _height(east_m, south_m - SAMPLE_STEP_M)
+    ) / (2.0 * SAMPLE_STEP_M)
+    # Scene axes are east, up, south; the upward normal is (-dH/dE, 1, -dH/dS).
+    return Vector3(-d_height_d_east, 1.0, -d_height_d_south).normalized()
+
 func surface_properties(latitude_deg: float, longitude_deg: float) -> Dictionary:
     var local_position: Vector3 = EarthModelScript.geodetic_to_local_enu(
         ORIGIN_LATITUDE_DEG, ORIGIN_LONGITUDE_DEG, latitude_deg, longitude_deg, 0.0
@@ -60,15 +71,46 @@ func surface_properties(latitude_deg: float, longitude_deg: float) -> Dictionary
     var east: float = local_position.x
     var south: float = local_position.z
     if absf(east) <= 47.0 and absf(south) <= 900.0:
-        return {"surface_type": "concrete", "height_m": MAIN_RUNWAY_Y + 0.35, "friction": 0.82, "rolling_resistance": 0.018}
+        return {
+            "surface_type": "concrete",
+            "height_m": MAIN_RUNWAY_Y + 0.35,
+            "friction": 0.82,
+            "rolling_resistance": 0.018,
+            "surface_normal_world": Vector3.UP
+        }
     if absf(east - 2200.0) <= 38.0 and absf(south + 650.0) <= 380.0:
-        return {"surface_type": "concrete", "height_m": SMALL_RUNWAY_Y + 0.35, "friction": 0.82, "rolling_resistance": 0.018}
+        return {
+            "surface_type": "concrete",
+            "height_m": SMALL_RUNWAY_Y + 0.35,
+            "friction": 0.82,
+            "rolling_resistance": 0.018,
+            "surface_normal_world": Vector3.UP
+        }
     var terrain_height: float = _height(east, south)
+    var normal: Vector3 = _terrain_surface_normal(east, south)
     if terrain_height < 0.0:
-        return {"surface_type": "water", "height_m": 0.0, "friction": 0.03, "rolling_resistance": 0.12}
+        return {
+            "surface_type": "water",
+            "height_m": 0.0,
+            "friction": 0.03,
+            "rolling_resistance": 0.12,
+            "surface_normal_world": Vector3.UP
+        }
     if terrain_height < 14.0:
-        return {"surface_type": "sand", "height_m": terrain_height, "friction": 0.32, "rolling_resistance": 0.16}
-    return {"surface_type": "grass", "height_m": terrain_height, "friction": 0.46, "rolling_resistance": 0.075}
+        return {
+            "surface_type": "sand",
+            "height_m": terrain_height,
+            "friction": 0.32,
+            "rolling_resistance": 0.16,
+            "surface_normal_world": normal
+        }
+    return {
+        "surface_type": "grass",
+        "height_m": terrain_height,
+        "friction": 0.46,
+        "rolling_resistance": 0.075,
+        "surface_normal_world": normal
+    }
 
 func build_world() -> void:
     _build_ocean()

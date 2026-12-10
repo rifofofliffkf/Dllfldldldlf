@@ -35,6 +35,8 @@ func _run_tests() -> void:
     _test_flight_dynamics()
     _test_magnetic_model()
     _test_landing_gear()
+    _test_horizon_geometry()
+    _test_radio_navigation()
 
 func _expect(condition: bool, message: String) -> void:
     if not condition:
@@ -176,3 +178,29 @@ func _test_landing_gear() -> void:
     ).length()
     _expect(total_tire_force <= float(braking_contact["normal_force_n"]) * 0.8 + 0.01, "Tire friction circle was exceeded")
     _expect(absf(LandingGear.radar_altitude(125.0, 37.0) - 88.0) < 1.0e-6, "Radar altitude calculation mismatch")
+    var slope_normal := Vector3(-0.2, 0.98, 0.0).normalized()
+    var slope_contact: Dictionary = LandingGear.calculate_contact(
+        Vector3(0.0, 0.25, 0.0), 0.0, Vector3.ZERO,
+        Vector3(0.0, 0.0, -1.0), Vector3.RIGHT,
+        0.30, 0.0, 80000.0, 5000.0, 0.8, 0.02, false, 1.0 / 120.0, slope_normal
+    )
+    var slope_force: Vector3 = slope_contact["force_world"]
+    _expect(slope_force.x < 0.0, "Landing gear normal force ignored the terrain slope")
+    _expect(slope_force.normalized().dot(slope_normal) > 0.99, "Static tire force on slope was not normal to the surface")
+
+
+func _test_horizon_geometry() -> void:
+    var horizon_2m: float = Earth.horizon_distance_m(2.0, 1.0)
+    _expect(horizon_2m > 5000.0 and horizon_2m < 5100.0, "Geometric horizon distance at 2 m is incorrect")
+    var refracted_horizon: float = Earth.horizon_distance_m(2.0, 1.13)
+    _expect(refracted_horizon > horizon_2m, "Atmospheric refraction should extend the horizon")
+    _expect(Earth.horizon_distance_two_heights_m(2.0, 100.0) > refracted_horizon, "Target height did not extend the visible horizon")
+    _expect(Earth.horizon_dip_deg(2.0, 1.0) > 0.0, "Horizon dip should be positive above sea level")
+    _expect(Earth.atmospheric_refraction_arcmin(0.0) > 20.0, "Near-horizon refraction magnitude is implausible")
+
+func _test_radio_navigation() -> void:
+    var vor: Dictionary = Navigation.vor_radial_and_deviation(32.0, -40.0, 32.0, -39.0, 90.0)
+    _expect(absf(float(vor["radial_deg"]) - 90.0) < 0.1, "VOR radial calculation mismatch")
+    _expect(absf(float(vor["deviation_deg"])) < 0.1, "VOR selected radial deviation mismatch")
+    var adf: Dictionary = Navigation.ndb_relative_bearing(32.0, -40.0, 0.0, 32.0, -39.0)
+    _expect(absf(float(adf["relative_bearing_deg"]) - 90.0) < 0.1, "NDB relative bearing calculation mismatch")

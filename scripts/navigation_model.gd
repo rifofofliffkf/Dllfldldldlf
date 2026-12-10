@@ -131,3 +131,42 @@ static func dme_slant_range_m(ground_distance_m: float, altitude_difference_m: f
 static func ils_glideslope_error_m(distance_along_track_m: float, aircraft_height_above_threshold_m: float, glideslope_deg: float = 3.0) -> float:
     var desired_height: float = maxf(distance_along_track_m, 0.0) * tan(deg_to_rad(glideslope_deg))
     return aircraft_height_above_threshold_m - desired_height
+
+
+## Radio-navigation observables for conventional VOR and ADF instruments.
+static func vor_radial_and_deviation(
+    station_lat_deg: float,
+    station_lon_deg: float,
+    aircraft_lat_deg: float,
+    aircraft_lon_deg: float,
+    selected_radial_deg: float
+) -> Dictionary:
+    var station_to_aircraft: Dictionary = great_circle_inverse(
+        station_lat_deg, station_lon_deg, aircraft_lat_deg, aircraft_lon_deg
+    )
+    var radial: float = float(station_to_aircraft["initial_bearing_deg"])
+    var deviation: float = wrapf(radial - selected_radial_deg, -180.0, 180.0)
+    return {
+        "radial_deg": radial,
+        "selected_radial_deg": fposmod(selected_radial_deg, 360.0),
+        "deviation_deg": deviation,
+        "distance_m": float(station_to_aircraft["distance_m"]),
+        "to_from": "FROM" if absf(deviation) <= 90.0 else "TO"
+    }
+
+static func ndb_relative_bearing(
+    aircraft_lat_deg: float,
+    aircraft_lon_deg: float,
+    true_heading_deg: float,
+    station_lat_deg: float,
+    station_lon_deg: float
+) -> Dictionary:
+    var bearing: Dictionary = great_circle_inverse(
+        aircraft_lat_deg, aircraft_lon_deg, station_lat_deg, station_lon_deg
+    )
+    var absolute_bearing: float = float(bearing["initial_bearing_deg"])
+    return {
+        "bearing_to_station_deg": absolute_bearing,
+        "relative_bearing_deg": wrapf(absolute_bearing - true_heading_deg, -180.0, 180.0),
+        "distance_m": float(bearing["distance_m"])
+    }

@@ -278,6 +278,7 @@ func _apply_landing_gear(dt: float) -> void:
         var surface_type: String = str(surface.get("surface_type", "grass"))
         var friction: float = float(surface.get("friction", 0.46))
         var rolling_resistance: float = float(surface.get("rolling_resistance", 0.075))
+        var surface_normal: Vector3 = surface.get("surface_normal_world", Vector3.UP)
         var offset_world: Vector3 = wheel_world - global_position
         var point_velocity: Vector3 = linear_velocity + angular_velocity.cross(offset_world)
         var main_gear: bool = index < 2
@@ -297,7 +298,8 @@ func _apply_landing_gear(dt: float) -> void:
             friction,
             rolling_resistance,
             wheel_brake,
-            dt
+            dt,
+            surface_normal
         )
         _gear_compressions[index] = float(contact["compression_m"])
         if bool(contact["contact"]):

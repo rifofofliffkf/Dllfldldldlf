@@ -175,3 +175,28 @@ static func solar_position_from_unix(unix_seconds: float, latitude_deg: float, l
         "right_ascension_deg": fposmod(rad_to_deg(right_ascension), 360.0),
         "julian_date": jd
     }
+
+
+## Section 16.4: geometric / refracted horizon distance and visible dip.
+static func horizon_distance_m(eye_height_m: float, refraction_factor: float = 1.13) -> float:
+    var height: float = maxf(eye_height_m, 0.0)
+    var radius: float = MEAN_RADIUS * clampf(refraction_factor, 1.0, 1.25)
+    return sqrt(height * (2.0 * radius + height))
+
+static func horizon_distance_two_heights_m(eye_height_m: float, target_height_m: float, refraction_factor: float = 1.13) -> float:
+    return horizon_distance_m(eye_height_m, refraction_factor) + horizon_distance_m(target_height_m, refraction_factor)
+
+static func horizon_dip_deg(eye_height_m: float, refraction_factor: float = 1.13) -> float:
+    var height: float = maxf(eye_height_m, 0.0)
+    var radius: float = MEAN_RADIUS * clampf(refraction_factor, 1.0, 1.25)
+    if height <= 0.0:
+        return 0.0
+    return rad_to_deg(acos(clampf(radius / (radius + height), -1.0, 1.0)))
+
+static func atmospheric_refraction_arcmin(apparent_altitude_deg: float) -> float:
+    var altitude: float = clampf(apparent_altitude_deg, -1.0, 89.9)
+    var argument: float = deg_to_rad(altitude + 10.3 / (altitude + 5.11))
+    var tangent: float = tan(argument)
+    if absf(tangent) < 1.0e-8:
+        return 0.0
+    return 1.02 / tangent
