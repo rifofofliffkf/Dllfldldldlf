@@ -374,6 +374,7 @@ func _build_sky() -> void:
     sun_light.name = "SunLight"
     sun_light.light_energy = 1.15
     sun_light.shadow_enabled = false
+    sun_light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
     add_child(sun_light)
 
     moon_light = DirectionalLight3D.new()
@@ -382,6 +383,8 @@ func _build_sky() -> void:
     moon_light.light_color = Color(0.42, 0.54, 0.82)
     moon_light.light_energy = 0.12
     moon_light.shadow_enabled = false
+    # Keep lunar fill lighting on the world, but do not draw a second sky disc.
+    moon_light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
     add_child(moon_light)
     update_solar_environment({"elevation_deg": 35.0, "azimuth_deg": 180.0})
 
