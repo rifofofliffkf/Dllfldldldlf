@@ -44,6 +44,7 @@ jobs:
       - name: Import and validate project
         run: godot --headless --editor --path . --quit
       - name: Smoke test main scene at runtime
+        shell: bash
         run: |
           mkdir -p build
           set -o pipefail
