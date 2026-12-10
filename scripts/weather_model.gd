@@ -36,9 +36,9 @@ func set_preset(value: int) -> void:
             qnh_pa = 101650.0
             disa_k = 2.0
             relative_humidity = 0.58
-            wind_from_deg = 255.0
-            wind_speed_ms = 2.5
-            gust_speed_ms = 0.8
+            wind_from_deg = 270.0
+            wind_speed_ms = 0.0
+            gust_speed_ms = 0.0
             visibility_m = 30000.0
             cloud_fraction = 0.18
         Preset.BREEZY:
