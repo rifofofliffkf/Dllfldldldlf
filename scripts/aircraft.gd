@@ -40,6 +40,8 @@ var _gear_compressions := [0.0, 0.0, 0.0]
 var _separated_flow: float = 1.0
 var _alpha_previous: float = 0.0
 var _engine_thrust_n: float = 0.0
+var propeller_rpm_actual: float = 0.0
+var radar_altitude_m: float = 0.0
 var _elevator_actual: float = 0.0
 var _aileron_actual: float = 0.0
 var _rudder_actual: float = 0.0
@@ -159,6 +161,7 @@ func _physics_process(delta: float) -> void:
     _flap_actual = move_toward(_flap_actual, float(flaps) / 2.0, dt / 2.0)
 
     var controls := {
+        "engine_enabled": fuel_remaining_kg > 0.0 or spec.engine_type == "glider",
         "elevator": _elevator_actual,
         "aileron": _aileron_actual,
         "rudder": _rudder_actual,
@@ -169,11 +172,13 @@ func _physics_process(delta: float) -> void:
     }
     var aero: Dictionary = FlightDynamicsScript.calculate(
         spec, velocity_body, rates_body, density, speed_of_sound, controls,
-        _separated_flow, _alpha_previous, _engine_thrust_n, dt, height_agl_m
+        _separated_flow, _alpha_previous, _engine_thrust_n, dt, height_agl_m, mass, propeller_rpm_actual
     )
     _separated_flow = float(aero["separated_flow"])
     _alpha_previous = float(aero["alpha_rad"])
     _engine_thrust_n = float(aero["engine_thrust_n"])
+    propeller_rpm_actual = float(aero["propeller_rpm"])
+    radar_altitude_m = height_agl_m
     last_aoa_deg = rad_to_deg(_alpha_previous)
     stalled = bool(aero["stall"])
     load_factor = float(aero["lift_n"]) / maxf(mass * 9.80665, 1.0)

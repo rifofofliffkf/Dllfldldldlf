@@ -140,6 +140,11 @@ func _test_flight_dynamics() -> void:
     _expect(float(state["drag_n"]) > 0.0, "Aerodynamic drag must be positive")
     _expect(float(state["engine_thrust_n"]) > 0.0, "Prop engine did not produce thrust")
     _expect((state["force_body"] as Vector3).length() < 100000.0, "Flight dynamics produced unbounded force")
+    spec.max_positive_g = 2.0
+    var limited: Dictionary = FlightDynamics.calculate(spec, Vector3(100.0, 0.0, 10.0), Vector3.ZERO, 1.225, 340.0, controls, 1.0, 0.0, 0.0, 1.0 / 120.0, 100.0, spec.mass_kg)
+    _expect(float(limited["lift_n"]) <= spec.mass_kg * 9.80665 * 2.0 + 1.0, "Positive structural G limit was exceeded")
+    var stopped: Dictionary = FlightDynamics.calculate(spec, Vector3(40.0, 0.0, 0.0), Vector3.ZERO, 1.225, 340.0, {"throttle": 1.0, "engine_enabled": false}, 1.0, 0.0, 0.0, 1.0 / 120.0, 100.0)
+    _expect(float(stopped["engine_thrust_n"]) < 1.0, "Engine produced thrust with fuel supply disabled")
 
 func _test_magnetic_model() -> void:
     var magnetic = Magnetic.new()
