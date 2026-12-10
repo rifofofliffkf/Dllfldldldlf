@@ -37,19 +37,19 @@ func _height(x: float, z: float) -> float:
     var height := lerpf(-5.0, main_height, main_coast)
 
     # Satellite islands: center X, center Z, coastline radius, peak elevation.
-    var islands := [
+    var islands: Array[Vector4] = [
         Vector4(-5350.0, -1700.0, 1450.0, 105.0),
         Vector4(5200.0, 1700.0, 1650.0, 135.0),
         Vector4(-2450.0, 5850.0, 1120.0, 82.0),
         Vector4(4300.0, -5650.0, 1320.0, 96.0),
         Vector4(250.0, -6900.0, 900.0, 72.0)
     ]
-    for island in islands:
-        var distance := Vector2(x - island.x, z - island.y).length()
-        var coast := 1.0 - smoothstep(island.z * 0.72, island.z, distance)
+    for island: Vector4 in islands:
+        var distance: float = Vector2(x - island.x, z - island.y).length()
+        var coast: float = 1.0 - smoothstep(island.z * 0.72, island.z, distance)
         if coast > 0.0:
-            var peak := island.w * exp(-pow(distance / (island.z * 0.48), 2.0))
-            var island_height := lerpf(-5.0, 12.0 + peak, coast)
+            var peak: float = island.w * exp(-pow(distance / (island.z * 0.48), 2.0))
+            var island_height: float = lerpf(-5.0, 12.0 + peak, coast)
             height = maxf(height, island_height)
 
     # Flatten safe runway aprons while keeping the rest of the terrain irregular.
