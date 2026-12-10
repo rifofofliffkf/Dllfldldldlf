@@ -100,7 +100,7 @@ func _physics_process(_delta: float) -> void:
     apply_central_force(forward * spec.max_thrust_n * throttle)
 
     # Control authority grows with dynamic pressure and fades near/under stall speed.
-    var authority := clampf((speed / maxf(spec.stall_speed_ms, 1.0)) ** 2, 0.08, 1.0)
+    var authority := clampf(pow(speed / maxf(spec.stall_speed_ms, 1.0), 2.0), 0.08, 1.0)
     var torque_scale := 1450.0 * spec.maneuverability * authority
     apply_torque(global_basis.x * pitch_input * torque_scale)
     apply_torque(global_basis.z * -roll_input * torque_scale * 1.05)
