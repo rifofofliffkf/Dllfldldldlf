@@ -7,7 +7,7 @@ config/name="Aero Island"
 config/description="Лёгкий офлайн 3D авиасимулятор"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/version="0.3.0"
+config/version="0.4.0"
 run/max_fps=60
 
 [display]
