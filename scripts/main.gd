@@ -180,6 +180,7 @@ func _build_interface() -> void:
     menu_panel.set_anchors_preset(Control.PRESET_CENTER)
     menu_panel.position = Vector2(-280, -250)
     menu_panel.custom_minimum_size = Vector2(560, 500)
+    menu_panel.size = Vector2(560, 500)
     ui_root.add_child(menu_panel)
     var menu_box := VBoxContainer.new()
     menu_box.add_theme_constant_override("separation", 12)
@@ -246,6 +247,7 @@ func _build_interface() -> void:
     pause_panel.set_anchors_preset(Control.PRESET_CENTER)
     pause_panel.position = Vector2(-190, -150)
     pause_panel.custom_minimum_size = Vector2(380, 300)
+    pause_panel.size = Vector2(380, 300)
     pause_panel.hide()
     ui_root.add_child(pause_panel)
     var pause_box := VBoxContainer.new()
@@ -272,6 +274,7 @@ func _build_hud() -> void:
     var info := PanelContainer.new()
     info.position = Vector2(16, 16)
     info.custom_minimum_size = Vector2(250, 136)
+    info.size = Vector2(250, 136)
     hud_root.add_child(info)
     var info_box := VBoxContainer.new()
     info.add_child(info_box)
@@ -286,6 +289,7 @@ func _build_hud() -> void:
     warning_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
     warning_label.position = Vector2(-220, 22)
     warning_label.custom_minimum_size = Vector2(440, 42)
+    warning_label.size = Vector2(440, 42)
     warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     warning_label.add_theme_font_size_override("font_size", 22)
     warning_label.add_theme_color_override("font_color", Color(1.0, 0.25, 0.12))
@@ -295,6 +299,7 @@ func _build_hud() -> void:
     status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
     status_label.position = Vector2(-260, 66)
     status_label.custom_minimum_size = Vector2(520, 35)
+    status_label.size = Vector2(520, 35)
     status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     status_label.add_theme_font_size_override("font_size", 18)
     hud_root.add_child(status_label)
@@ -311,6 +316,7 @@ func _build_hud() -> void:
     var throttle_caption := Label.new()
     throttle_caption.text = "ГАЗ"
     throttle_caption.position = Vector2(27, 295)
+    throttle_caption.size = Vector2(60, 32)
     throttle_caption.add_theme_font_size_override("font_size", 20)
     hud_root.add_child(throttle_caption)
 
@@ -333,6 +339,7 @@ func _add_flight_button(text_value: String, offset: Vector2, callback: Callable)
     button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
     button.position = offset
     button.custom_minimum_size = Vector2(132, 46)
+    button.size = Vector2(132, 46)
     button.pressed.connect(callback)
     hud_root.add_child(button)
     buttons.append(button)
