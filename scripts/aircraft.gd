@@ -39,6 +39,7 @@ var current_wind_ned := Vector3.ZERO
 var gear_normal_force_n: float = 0.0
 var gear_surface_type: String = "none"
 var _gear_compressions := [0.0, 0.0, 0.0]
+var _terrain_probe_points: Array[Vector3] = []
 
 var _separated_flow: float = 1.0
 var _alpha_previous: float = 0.0
@@ -140,7 +141,27 @@ func _add_wing_collision_shapes() -> void:
     var collision_thickness: float = maxf(thickness * 1.8, 0.16)
     var collision_y: float = wing_y + 0.05
 
+    # Probe the underside of the fuselage, both wing panels and tail.
+    # These points supplement the engine's collision solver when a thin
+    # terrain triangle is crossed at high speed or during a steep attitude.
+    _terrain_probe_points.clear()
+    for body_x in [-0.34, 0.0, 0.34]:
+        for body_z in [-2.95, 0.0, 2.95]:
+            _terrain_probe_points.append(Vector3(float(body_x), -0.37, float(body_z)))
+    for tail_x in [-1.5, 0.0, 1.5]:
+        _terrain_probe_points.append(Vector3(float(tail_x), -0.10, length * 0.35))
+
     for side in [-1.0, 1.0]:
+        for span_fraction_value in [0.28, 0.62, 0.94]:
+            var span_fraction: float = float(span_fraction_value)
+            var local_chord: float = lerpf(root_chord, tip_chord, span_fraction)
+            var local_lower_y: float = wing_y + 0.10 * span_fraction - thickness * (1.0 - 0.18 * span_fraction) - 0.035
+            var local_leading_z: float = -0.42 + sweep_offset * span_fraction
+            for chord_fraction_value in [0.18, 0.82]:
+                var chord_fraction: float = float(chord_fraction_value)
+                var local_z: float = local_leading_z + local_chord * chord_fraction
+                _terrain_probe_points.append(Vector3(side * semi_span * span_fraction, local_lower_y, local_z))
+
         var wing_collision := CollisionShape3D.new()
         wing_collision.name = "LeftWingCollision" if side < 0.0 else "RightWingCollision"
         var wing_box := BoxShape3D.new()
@@ -317,6 +338,8 @@ func _physics_process(delta: float) -> void:
     var coriolis_world := Vector3(coriolis_ned.y, -coriolis_ned.z, -coriolis_ned.x)
     apply_central_force(coriolis_world * mass)
     _apply_landing_gear(dt)
+    if height_agl_m < 35.0:
+        _guard_terrain_clearance()
     _update_terrain_warning(height_agl_m)
 
     # Fuel burn follows engine type and power/thrust, and changes total aircraft mass.
@@ -394,6 +417,51 @@ func _apply_landing_gear(dt: float) -> void:
             apply_force(contact_force, offset_world)
             gear_normal_force_n += float(contact["normal_force_n"])
             gear_surface_type = surface_type
+
+func _guard_terrain_clearance() -> void:
+    if world_model == null or not world_model.has_method("local_to_geodetic") or not world_model.has_method("surface_properties"):
+        return
+    if _terrain_probe_points.is_empty():
+        return
+
+    var deepest_clearance: float = 0.0
+    var deepest_normal: Vector3 = Vector3.UP
+    for local_probe: Vector3 in _terrain_probe_points:
+        var probe_world: Vector3 = global_transform * local_probe
+        var geo: Dictionary = world_model.call("local_to_geodetic", probe_world)
+        var surface: Dictionary = world_model.call(
+            "surface_properties",
+            float(geo.get("latitude_deg", 32.0)),
+            float(geo.get("longitude_deg", -40.0))
+        )
+        # The ocean is intentionally not a solid terrain surface. Land,
+        # beaches and both runways are protected by this analytic guard.
+        if str(surface.get("surface_type", "water")) == "water":
+            continue
+
+        var surface_height: float = float(surface.get("height_m", probe_world.y))
+        var surface_normal: Vector3 = surface.get("surface_normal_world", Vector3.UP)
+        if surface_normal.length_squared() < 0.5:
+            surface_normal = Vector3.UP
+        else:
+            surface_normal = surface_normal.normalized()
+        var surface_point := Vector3(probe_world.x, surface_height, probe_world.z)
+        var clearance: float = (probe_world - surface_point).dot(surface_normal)
+        if clearance < deepest_clearance:
+            deepest_clearance = clearance
+            deepest_normal = surface_normal
+
+    var correction_distance: float = LandingGearModelScript.terrain_penetration_correction(deepest_clearance)
+    if correction_distance <= 0.0:
+        return
+
+    # Move the entire rigid body clear of the ground and remove only velocity
+    # directed into the surface. Tangential motion remains available for sliding.
+    global_position += deepest_normal * correction_distance
+    var inward_speed: float = linear_velocity.dot(deepest_normal)
+    if inward_speed < 0.0:
+        linear_velocity -= deepest_normal * inward_speed
+    angular_velocity *= 0.78
 
 func _update_terrain_warning(current_agl_m: float) -> void:
     terrain_warning = false
