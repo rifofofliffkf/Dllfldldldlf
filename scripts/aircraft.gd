@@ -99,6 +99,7 @@ func _add_wing_collision_shapes() -> void:
 
     var semi_span: float = clampf(spec.wing_span_m, 7.0, 28.0) * 0.5
     var scale: float = clampf(pow(maxf(spec.mass_kg, 200.0) / 1000.0, 0.20), 0.84, 1.55)
+    var length: float = clampf((6.0 + spec.mean_chord_m * 2.8) * scale, 7.0, 18.0)
     var root_chord: float = clampf(spec.mean_chord_m * 1.30, 0.95, 3.2)
     var tip_chord: float = root_chord * 0.70
     var thickness: float = 0.16
