@@ -55,7 +55,7 @@ static func calculate_contact(
             "contact": false
         }
 
-    var compression_rate: float = clampf((compression - previous_compression_m) / dt, -0.65, 0.65)
+    var compression_rate: float = 0.0 if previous_compression_m <= 0.0 else clampf((compression - previous_compression_m) / dt, -0.65, 0.65)
     var normal_force: float = maxf(0.0, spring_rate_n_m * compression + damping_n_s_m * compression_rate)
     if normal_force <= 0.0:
         return {

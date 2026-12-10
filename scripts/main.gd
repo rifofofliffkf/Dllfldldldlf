@@ -19,7 +19,7 @@ const PLANE_FILES := [
     "res://resources/planes/regional.tres"
 ]
 const SAVE_PATH := "user://aero_island.cfg"
-const MAIN_START := Vector3(0, 36.4, 560)
+const MAIN_START := Vector3(0, 36.59, 560)
 const MAIN_RUNWAY_Y := 35.0
 
 var world: WorldBuilder

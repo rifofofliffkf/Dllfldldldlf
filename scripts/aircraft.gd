@@ -5,6 +5,7 @@ const FlightDynamicsScript = preload("res://scripts/flight_dynamics.gd")
 const AtmosphereModelScript = preload("res://scripts/atmosphere_model.gd")
 const EarthModelScript = preload("res://scripts/earth_model.gd")
 const WeatherModelScript = preload("res://scripts/weather_model.gd")
+const LandingGearModelScript = preload("res://scripts/landing_gear_model.gd")
 
 var spec: PlaneSpec
 var world_model: Node3D
@@ -32,6 +33,9 @@ var mach_number: float = 0.0
 var density_altitude_m: float = 0.0
 var fuel_remaining_kg: float = 0.0
 var current_wind_ned := Vector3.ZERO
+var gear_normal_force_n: float = 0.0
+var gear_surface_type: String = "none"
+var _gear_compressions := [0.0, 0.0, 0.0]
 
 var _separated_flow: float = 1.0
 var _alpha_previous: float = 0.0
@@ -213,6 +217,7 @@ func _physics_process(delta: float) -> void:
     var coriolis_ned: Vector3 = -(2.0 * omega_ie_n + omega_en_n).cross(velocity_ned)
     var coriolis_world := Vector3(coriolis_ned.y, -coriolis_ned.z, -coriolis_ned.x)
     apply_central_force(coriolis_world * mass)
+    _apply_landing_gear(dt)
 
     # Fuel burn follows engine type and power/thrust, and changes total aircraft mass.
     var fuel_flow: float = maxf(float(aero["fuel_flow_kg_s"]), 0.0)
@@ -230,6 +235,63 @@ func _physics_process(delta: float) -> void:
         var horizontal_velocity := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
         if horizontal_velocity.length_squared() > 0.001:
             apply_central_force(-horizontal_velocity.normalized() * minf(mass * 5.0, horizontal_velocity.length() * mass * 1.5))
+
+func _apply_landing_gear(dt: float) -> void:
+    gear_normal_force_n = 0.0
+    gear_surface_type = "none"
+    if not gear_deployed or world_model == null:
+        _gear_compressions = [0.0, 0.0, 0.0]
+        return
+    if not world_model.has_method("local_to_geodetic") or not world_model.has_method("surface_properties"):
+        return
+
+    var wheel_points: Array[Vector3] = [
+        Vector3(-2.2, -0.95, 0.3),
+        Vector3(2.2, -0.95, 0.3),
+        Vector3(0.0, -1.02, -2.75)
+    ]
+    var forward_world: Vector3 = -global_basis.z.normalized()
+    var right_world: Vector3 = global_basis.x.normalized()
+    for index in range(wheel_points.size()):
+        var wheel_local: Vector3 = wheel_points[index]
+        var wheel_world: Vector3 = global_transform * wheel_local
+        var geo: Dictionary = world_model.call("local_to_geodetic", wheel_world)
+        var surface: Dictionary = world_model.call(
+            "surface_properties",
+            float(geo.get("latitude_deg", 32.0)),
+            float(geo.get("longitude_deg", -40.0))
+        )
+        var terrain_height: float = float(surface.get("height_m", wheel_world.y))
+        var surface_type: String = str(surface.get("surface_type", "grass"))
+        var friction: float = float(surface.get("friction", 0.46))
+        var rolling_resistance: float = float(surface.get("rolling_resistance", 0.075))
+        var offset_world: Vector3 = wheel_world - global_position
+        var point_velocity: Vector3 = linear_velocity + angular_velocity.cross(offset_world)
+        var main_gear: bool = index < 2
+        var wheel_radius: float = 0.34 if main_gear else 0.27
+        var spring_rate: float = 105000.0 if main_gear else 65000.0
+        var damping: float = 9000.0 if main_gear else 5600.0
+        var contact: Dictionary = LandingGearModelScript.calculate_contact(
+            wheel_world,
+            terrain_height,
+            point_velocity,
+            forward_world,
+            right_world,
+            wheel_radius,
+            float(_gear_compressions[index]),
+            spring_rate,
+            damping,
+            friction,
+            rolling_resistance,
+            wheel_brake,
+            dt
+        )
+        _gear_compressions[index] = float(contact["compression_m"])
+        if bool(contact["contact"]):
+            var contact_force: Vector3 = contact["force_world"]
+            apply_force(contact_force, offset_world)
+            gear_normal_force_n += float(contact["normal_force_n"])
+            gear_surface_type = surface_type
 
 func _build_visual() -> void:
     var body_mat := StandardMaterial3D.new()
@@ -295,3 +357,14 @@ func _build_visual() -> void:
             wheel_mat.albedo_color = Color(0.06, 0.06, 0.07)
             wheel.material_override = wheel_mat
             add_child(wheel)
+
+        var nose_wheel := MeshInstance3D.new()
+        var nose_mesh := CylinderMesh.new()
+        nose_mesh.top_radius = 0.26
+        nose_mesh.bottom_radius = 0.26
+        nose_mesh.height = 0.16
+        nose_wheel.mesh = nose_mesh
+        nose_wheel.position = Vector3(0.0, -1.02, -2.75)
+        nose_wheel.rotation.z = PI / 2.0
+        nose_wheel.material_override = accent_mat
+        add_child(nose_wheel)

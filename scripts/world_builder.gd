@@ -48,10 +48,27 @@ func h_terr(latitude_deg: float, longitude_deg: float) -> float:
         longitude_deg,
         0.0
     )
-    return _height(local_position.x, -local_position.z)
+    return _height(local_position.x, local_position.z)
 
 func get_terrain_height_local(east_m: float, south_m: float) -> float:
     return _height(east_m, south_m)
+
+func surface_properties(latitude_deg: float, longitude_deg: float) -> Dictionary:
+    var local_position: Vector3 = EarthModelScript.geodetic_to_local_enu(
+        ORIGIN_LATITUDE_DEG, ORIGIN_LONGITUDE_DEG, latitude_deg, longitude_deg, 0.0
+    )
+    var east: float = local_position.x
+    var south: float = local_position.z
+    if absf(east) <= 47.0 and absf(south) <= 900.0:
+        return {"surface_type": "concrete", "height_m": MAIN_RUNWAY_Y + 0.35, "friction": 0.82, "rolling_resistance": 0.018}
+    if absf(east - 2200.0) <= 38.0 and absf(south + 650.0) <= 380.0:
+        return {"surface_type": "concrete", "height_m": SMALL_RUNWAY_Y + 0.35, "friction": 0.82, "rolling_resistance": 0.018}
+    var terrain_height: float = _height(east, south)
+    if terrain_height < 0.0:
+        return {"surface_type": "water", "height_m": 0.0, "friction": 0.03, "rolling_resistance": 0.12}
+    if terrain_height < 14.0:
+        return {"surface_type": "sand", "height_m": terrain_height, "friction": 0.32, "rolling_resistance": 0.16}
+    return {"surface_type": "grass", "height_m": terrain_height, "friction": 0.46, "rolling_resistance": 0.075}
 
 func build_world() -> void:
     _build_ocean()

@@ -8,6 +8,7 @@ const Weather = preload("res://scripts/weather_model.gd")
 const FlightDynamics = preload("res://scripts/flight_dynamics.gd")
 const PlaneSpecScript = preload("res://scripts/plane_spec.gd")
 const Magnetic = preload("res://scripts/magnetic_model.gd")
+const LandingGear = preload("res://scripts/landing_gear_model.gd")
 
 var failures: int = 0
 
@@ -33,6 +34,7 @@ func _run_tests() -> void:
     _test_weather()
     _test_flight_dynamics()
     _test_magnetic_model()
+    _test_landing_gear()
 
 func _expect(condition: bool, message: String) -> void:
     if not condition:
@@ -146,3 +148,24 @@ func _test_magnetic_model() -> void:
     _expect(bool(field.get("valid", false)), "WMM field calculation failed")
     _expect(float(field.get("total_nt", 0.0)) > 20000.0 and float(field.get("total_nt", 0.0)) < 70000.0, "WMM total field outside Earth range")
     _expect(absf(float(field.get("declination_deg", 999.0))) < 45.0, "WMM declination outside plausible range")
+
+
+func _test_landing_gear() -> void:
+    var static_contact: Dictionary = LandingGear.calculate_contact(
+        Vector3(0.0, 0.20, 0.0), 0.0, Vector3.ZERO,
+        Vector3(0.0, 0.0, -1.0), Vector3.RIGHT,
+        0.30, 0.0, 80000.0, 5000.0, 0.8, 0.02, false, 1.0 / 120.0
+    )
+    _expect(bool(static_contact["contact"]), "Landing gear failed to detect compressed wheel contact")
+    _expect(absf(float(static_contact["normal_force_n"]) - 8000.0) < 1.0, "Oleo static spring force mismatch")
+    var braking_contact: Dictionary = LandingGear.calculate_contact(
+        Vector3(0.0, 0.20, 0.0), 0.0, Vector3(12.0, 0.0, -2.0),
+        Vector3(0.0, 0.0, -1.0), Vector3.RIGHT,
+        0.30, 0.10, 80000.0, 5000.0, 0.8, 0.02, true, 1.0 / 120.0
+    )
+    var total_tire_force: float = Vector2(
+        float(braking_contact["longitudinal_force_n"]),
+        float(braking_contact["lateral_force_n"])
+    ).length()
+    _expect(total_tire_force <= float(braking_contact["normal_force_n"]) * 0.8 + 0.01, "Tire friction circle was exceeded")
+    _expect(absf(LandingGear.radar_altitude(125.0, 37.0) - 88.0) < 1.0e-6, "Radar altitude calculation mismatch")
