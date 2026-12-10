@@ -5,6 +5,7 @@ const FlightDynamicsScript = preload("res://scripts/flight_dynamics.gd")
 const AtmosphereModelScript = preload("res://scripts/atmosphere_model.gd")
 const EarthModelScript = preload("res://scripts/earth_model.gd")
 const WeatherModelScript = preload("res://scripts/weather_model.gd")
+const PerformanceModelScript = preload("res://scripts/performance_model.gd")
 const LandingGearModelScript = preload("res://scripts/landing_gear_model.gd")
 
 var spec: PlaneSpec
@@ -28,6 +29,7 @@ var stalled: bool = false
 var last_aoa_deg: float = 0.0
 var load_factor: float = 1.0
 var indicated_airspeed_ms: float = 0.0
+var current_stall_speed_ms: float = 0.0
 var true_airspeed_ms: float = 0.0
 var mach_number: float = 0.0
 var density_altitude_m: float = 0.0
@@ -151,6 +153,9 @@ func _physics_process(delta: float) -> void:
     indicated_airspeed_ms = float(atmosphere["calibrated_airspeed_ms"])
     mach_number = float(atmosphere["mach"])
     density_altitude_m = float(atmosphere["density_altitude_m"])
+    current_stall_speed_ms = PerformanceModelScript.stall_speed_ms(
+        mass, density, spec.wing_area_m2, spec.cl_max, maxf(absf(load_factor), 1.0)
+    )
     pressure_altitude_m = float(atmosphere["pressure_altitude_m"])
 
     var angular_scene: Vector3 = global_basis.inverse() * angular_velocity

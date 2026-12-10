@@ -9,6 +9,7 @@ const FlightDynamics = preload("res://scripts/flight_dynamics.gd")
 const PlaneSpecScript = preload("res://scripts/plane_spec.gd")
 const Magnetic = preload("res://scripts/magnetic_model.gd")
 const LandingGear = preload("res://scripts/landing_gear_model.gd")
+const Performance = preload("res://scripts/performance_model.gd")
 
 var failures: int = 0
 
@@ -37,6 +38,7 @@ func _run_tests() -> void:
     _test_landing_gear()
     _test_horizon_geometry()
     _test_radio_navigation()
+    _test_performance_equations()
 
 func _expect(condition: bool, message: String) -> void:
     if not condition:
@@ -204,3 +206,17 @@ func _test_radio_navigation() -> void:
     _expect(absf(float(vor["deviation_deg"])) < 0.1, "VOR selected radial deviation mismatch")
     var adf: Dictionary = Navigation.ndb_relative_bearing(0.0, 0.0, 0.0, 0.0, 1.0)
     _expect(absf(float(adf["relative_bearing_deg"]) - 90.0) < 0.1, "NDB relative bearing calculation mismatch")
+
+
+func _test_performance_equations() -> void:
+    var stall: float = Performance.stall_speed_ms(1000.0, 1.225, 16.0, 1.6)
+    _expect(absf(stall - 25.01) < 0.1, "Stall speed equation mismatch")
+    var stall_at_two_g: float = Performance.stall_speed_ms(1000.0, 1.225, 16.0, 1.6, 2.0)
+    _expect(absf(stall_at_two_g / stall - sqrt(2.0)) < 1.0e-6, "Stall speed must scale with square root of load factor")
+    _expect(absf(Performance.coordinated_turn_load_factor(60.0) - 2.0) < 1.0e-6, "60-degree bank load factor mismatch")
+    _expect(Performance.coordinated_turn_rate_rad_s(9.80665, 100.0, 30.0) > 0.0, "Coordinated turn rate must be positive")
+    _expect(absf(Performance.coordinated_turn_radius_m(100.0, 9.80665, 60.0) - 588.68) < 1.0, "Coordinated turn radius mismatch")
+    _expect(absf(Performance.maximum_lift_to_drag(0.03, 0.05) - 12.9099) < 0.01, "Maximum L/D equation mismatch")
+    _expect(Performance.best_glide_speed_ms(1000.0, 1.225, 16.0, 0.03, 0.05) > stall, "Best glide speed should be above stall speed")
+    _expect(Performance.breguet_jet_range_m(10000.0, 8000.0, 120.0, 15.0, 1.7e-5) > 0.0, "Jet Breguet range must be positive")
+    _expect(Performance.breguet_prop_range_m(10000.0, 8000.0, 0.82, 14.0, 4.6e-8) > 0.0, "Prop Breguet range must be positive")

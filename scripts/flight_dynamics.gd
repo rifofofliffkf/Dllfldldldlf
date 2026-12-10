@@ -133,9 +133,11 @@ static func calculate(
     var thrust_command: float = 0.0
     var shaft_power: float = 0.0
     var propeller_rpm: float = 0.0
+    var prop_torque: float = 0.0
     var throttle: float = clampf(float(controls.get("throttle", 0.0)), 0.0, 1.0)
     if not bool(controls.get("engine_enabled", true)):
         throttle = 0.0
+
     if spec.engine_type == "jet":
         thrust_command = spec.max_thrust_n * throttle * pow(rho_ratio, 0.7) * maxf(0.15, 1.0 - spec.jet_mach_loss * mach + spec.jet_mach_gain * mach * mach)
     elif spec.engine_type == "glider":
@@ -144,20 +146,31 @@ static func calculate(
         var target_rpm: float = spec.propeller_rpm * sqrt(throttle)
         var rpm_previous: float = target_rpm if propeller_rpm_previous < 0.0 else maxf(propeller_rpm_previous, 0.0)
         propeller_rpm = rpm_previous + (target_rpm - rpm_previous) * (1.0 - exp(-maxf(dt, 0.0) / 1.6))
-        shaft_power = spec.max_power_w * throttle * clampf((rho_ratio - 0.12) / 0.88, 0.08, 1.08)
-        var disk_area: float = PI * pow(maxf(spec.propeller_diameter_m, 0.5) * 0.5, 2.0)
-        var static_thrust: float = pow(maxf(2.0 * density * disk_area * shaft_power * shaft_power, 0.0), 1.0 / 3.0) * pow(0.72, 2.0 / 3.0)
-        var revolutions_per_second: float = maxf(propeller_rpm / 60.0, 0.1)
-        var advance_ratio: float = maxf(u, 0.0) / maxf(revolutions_per_second * maxf(spec.propeller_diameter_m, 0.5), 0.1)
-        var thrust_coefficient: float = maxf(
-            0.025,
+        var engine_power_available: float = spec.max_power_w * throttle * clampf((rho_ratio - 0.12) / 0.88, 0.08, 1.08)
+        var diameter: float = maxf(spec.propeller_diameter_m, 0.5)
+        var propeller_count: float = float(maxi(spec.propeller_count, 1))
+        var revolutions_per_second: float = maxf(propeller_rpm / 60.0, 0.0)
+        var advance_ratio: float = maxf(u, 0.0) / maxf(revolutions_per_second * diameter, 0.1)
+        var ct: float = maxf(
+            0.015,
             spec.propeller_ct0 + spec.propeller_ct1 * advance_ratio + spec.propeller_ct2 * advance_ratio * advance_ratio
         )
-        var coefficient_thrust: float = maxf(density, 0.05) * revolutions_per_second * revolutions_per_second * pow(maxf(spec.propeller_diameter_m, 0.5), 4.0) * thrust_coefficient
-        var prop_efficiency: float = clampf(spec.propeller_efficiency - 0.0012 * speed, 0.52, 0.86)
+        var cp: float = maxf(
+            0.012,
+            spec.propeller_cp0 + spec.propeller_cp1 * advance_ratio + spec.propeller_cp2 * advance_ratio * advance_ratio
+        )
+        var propeller_power_demand: float = maxf(density, 0.05) * pow(revolutions_per_second, 3.0) * pow(diameter, 5.0) * cp * propeller_count
+        var propeller_power_fraction: float = clampf(engine_power_available / maxf(propeller_power_demand, 1.0), 0.0, 1.0)
+        shaft_power = minf(engine_power_available, propeller_power_demand)
+        var disk_area: float = PI * pow(diameter * 0.5, 2.0) * propeller_count
+        var static_thrust: float = pow(maxf(2.0 * density * disk_area * shaft_power * shaft_power, 0.0), 1.0 / 3.0) * pow(0.72, 2.0 / 3.0)
+        var coefficient_thrust: float = maxf(density, 0.05) * revolutions_per_second * revolutions_per_second * pow(diameter, 4.0) * ct * propeller_count * propeller_power_fraction
+        var prop_efficiency: float = clampf(advance_ratio * ct / cp, 0.0, minf(spec.propeller_efficiency, 0.86))
         thrust_command = minf(spec.max_thrust_n * throttle, minf(static_thrust, coefficient_thrust))
         if speed > 7.0:
             thrust_command = minf(thrust_command, prop_efficiency * shaft_power / maxf(speed, 9.0))
+        var torque_coefficient: float = cp / TAU
+        prop_torque = density * revolutions_per_second * revolutions_per_second * pow(diameter, 5.0) * torque_coefficient * propeller_count * propeller_power_fraction
     var engine_tau: float = 0.65 if spec.engine_type == "jet" else 1.8
     var engine_thrust: float = engine_thrust_previous + (thrust_command - engine_thrust_previous) * (1.0 - exp(-maxf(dt, 0.0) / engine_tau))
     var thrust_force_body := Vector3(engine_thrust, 0.0, 0.0)
@@ -168,11 +181,8 @@ static func calculate(
         fuel_flow = engine_thrust * spec.tsfc_kg_per_ns
     elif spec.engine_type != "glider":
         fuel_flow = shaft_power * spec.bsfc_kg_per_j
-    var prop_torque: float = 0.0
     if spec.engine_type == "prop" or spec.engine_type == "turboprop":
         var prop_omega: float = propeller_rpm * TAU / 60.0
-        var safe_prop_omega: float = maxf(prop_omega, spec.propeller_rpm * TAU / 60.0 * 0.25)
-        prop_torque = shaft_power / maxf(safe_prop_omega, 1.0)
         var rotor_momentum: float = spec.propeller_inertia_kgm2 * prop_omega * spec.propeller_rotation_direction
         moment_body -= rates_body.cross(Vector3(rotor_momentum, 0.0, 0.0))
         moment_body.z += spec.p_factor_coefficient * engine_thrust * sin(alpha) * maxf(spec.propeller_diameter_m, 0.5)
